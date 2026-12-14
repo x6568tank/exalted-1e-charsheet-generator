@@ -17,7 +17,7 @@ from exalted_builder import custom_content, persistence, rules_db
 from exalted_builder.engine import advancement, lifecycle, validate
 from exalted_builder.models.character import Array, Character, Combo
 from exalted_builder.models.party import Party, PartyMember
-from exalted_builder.models.rules import AbilityName, AttributeName
+from exalted_builder.models.rules import AbilityName, AttributeName, RuleSet
 from exalted_builder.rules_db import RuleDataError, load_app_ruleset, load_ruleset
 from exalted_builder.ui import view as viewmod
 

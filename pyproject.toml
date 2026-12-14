@@ -12,6 +12,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+checks = ["ruff>=0.12,<1", "mypy>=1.15,<3"]
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
@@ -83,3 +84,19 @@ asyncio_mode = "auto"
 markers = [
     "nicegui_main_file: path to the NiceGUI 'main file' for the User-simulation fixture",
 ]
+
+# Start with name resolution across the app and tests. Keep style out of CI.
+[tool.ruff.lint]
+select = ["E9", "F821", "F822", "F823"]
+
+[tool.mypy]
+files = [
+    "exalted_builder/branding.py",
+    "exalted_builder/build_info.py",
+    "exalted_builder/persistence.py",
+    "exalted_builder/qt/unsaved.py",
+    "exalted_builder/server/session.py",
+    "exalted_builder/ui/saving.py",
+]
+follow_imports = "silent"
+check_untyped_defs = true

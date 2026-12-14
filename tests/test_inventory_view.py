@@ -329,3 +329,29 @@ async def test_the_shop_filters_by_type(user) -> None:
     assert any(c.startswith("Weapon (") for c in chips), chips
     assert any(c.startswith("Armour (") for c in chips), chips
     assert any(c.startswith("Goods (") for c in chips), chips
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file("tests/_ui_main.py")
+async def test_inline_edits_update_the_right_summary_without_replacing_inputs(user):
+    from nicegui import ui
+
+    await user.open('/inventory')
+    elements = user.client.elements
+    quantities = [e for e in elements.values() if isinstance(e, ui.number) and e.label == "Qty"]
+    stack = next(e for e in quantities if e.value == 20)
+    stack.set_value(17)
+    await user.should_see("×17")
+    user.find("Goods (1)").click()
+    await user.should_see("showing Goods (1)")
+    item = next(e for e in elements.values() if isinstance(e, ui.input) and e.value == "Fine clothes")
+    qty = next(e for e in elements.values() if isinstance(e, ui.number) and e.label == "Qty")
+    item.set_value("Silk")
+    item.set_value("Silk scarf")
+    qty.set_value(3)
+    await user.should_see("×3")
+    assert [e.text for e in elements.values() if "inv-row" in getattr(e, "_markers", [])] == ["Silk scarf"]
+    assert elements[item.id] is item and elements[qty.id] is qty
+    user.find("Everything (6)").click()
+    await user.should_see("×17")
+    await user.should_see("Silk scarf")

@@ -232,3 +232,11 @@ def test_party_migrates_every_legacy_member_like_a_standalone_character():
     assert [s.rating for s in standalone.specialties] == [1, 1, 1]
     assert [m.character for m in party.members] == [standalone, standalone]
     assert persistence.party_from_json(persistence.party_to_json(party)) == party
+
+
+@pytest.mark.parametrize("stem", ["ashes-of-dawn", "gearheart", "nine-bells-ringing", "yarak"])
+def test_published_examples_survive_upgrade_and_resave(stem, tmp_path):
+    original = Path(__file__).resolve().parents[1] / "examples" / f"{stem}.character.json"
+    character = persistence.load_character(original, absorb_custom=False)
+    saved = persistence.save_character(character, tmp_path / original.name, embed_custom=False)
+    assert persistence.load_character(saved, absorb_custom=False) == character

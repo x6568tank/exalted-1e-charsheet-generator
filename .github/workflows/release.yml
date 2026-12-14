@@ -6,9 +6,12 @@ on:
   workflow_dispatch: {}   # ...and you can run it by hand to test the build
 
 permissions:
-  contents: write         # GITHUB_TOKEN is read-only by default; releases need write
+  contents: read
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   # ONE PRODUCT builds from this tree: the native Qt app (decision 0021 retired the
   # packaged webapp; the browser product is the hosted site). The matrix is 2 OSes,
   # and every row carries its own extras and spec, so a second product is one more row.
@@ -18,6 +21,7 @@ jobs:
   # on it at all. The Qt spec had existed since the packaging commit and nothing in CI
   # referenced it; the by-hand build scripts were its only callers.
   build:
+    needs: checks
     name: ${{ matrix.asset }}
     strategy:
       fail-fast: false    # a Windows failure shouldn't discard the Linux artifact
@@ -49,11 +53,15 @@ jobs:
       - name: Install app + build tools
         run: python -m pip install ".[${{ matrix.extras }}]"   # non-editable: matches what ships
 
-      # ⚠ A headless runner builds a GUI app fine — PyInstaller only COLLECTS the Qt
-      # platform plugins, it never opens a window. What needs a display is running the
-      # result, which happens on the user's machine.
       - name: Build
         run: pyinstaller ${{ matrix.spec }}
+
+      - name: Smoke-test the packaged app
+        timeout-minutes: 2
+        env:
+          QT_QPA_PLATFORM: offscreen
+          BINARY: ${{ matrix.binary }}
+        run: python -c "import os, subprocess; subprocess.run([os.environ['BINARY'], '--smoke-test'], check=True, timeout=90)"
 
       - name: Rename artifact
         shell: bash                     # git-bash exists on the Windows runner too
@@ -65,10 +73,22 @@ jobs:
           name: ${{ matrix.asset }}     # unique per row: v4 refuses a duplicate name
           path: ${{ matrix.asset }}
 
-      # Each row attaches its own file to the ONE release the tag created, so a tag
-      # ships every asset together (the human's call, 2026-08-28).
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  # Publish only when both executables have passed the startup check.
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          files: ${{ matrix.asset }}
+          path: release
+          pattern: ExaltedBuilderQt-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            release/ExaltedBuilderQt-linux-x86_64
+            release/ExaltedBuilderQt-windows-x86_64.exe

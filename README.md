@@ -90,6 +90,19 @@ http://localhost:8080, no account needed. It's a dev tool now, not something tha
 ```
 
 For a web-only development environment, use `.[dev]`. Qt tests skip without PySide6.
+
+[CI](.github/workflows/ci.yml) runs the suite on Python 3.11 for branch pushes and
+pull requests. It also starts a clean Qt installation offscreen and renders a PDF.
+For the same static checks locally, install `.[dev,qt,checks]` and run
+
+```bash
+.venv/bin/python -m ruff check exalted_builder tests pack
+.venv/bin/python -m mypy
+```
+
+Ruff checks for syntax and name errors. The initial mypy scope covers six modules
+listed in `pyproject.toml`, including persistence and the hosted session registry.
+
 Some checks compare the shipped text against
 the rulebook chapters, which are gitignored and don't come with a clone,
 so they skip what they can't see. [`docs/testing.md`](docs/testing.md) explains why the count moves.

@@ -19,6 +19,7 @@ Presentation only. Every derived list comes from `ui/view/` and every rule from
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from nicegui import ui
@@ -419,7 +420,16 @@ def build_gear(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                     attune_controls(ar)
 
 
-    def _weapon_editor(idx, wp) -> None:
+    def _quantity_editor(item, label) -> None:
+        def update(event):
+            item.quantity = max(1, int(event.value or 1))
+            label.set_text(f"×{item.quantity}").set_visibility(item.quantity > 1)
+            changed()
+
+        ui.number(value=item.quantity, min=1, format="%d", label="Qty",
+                  on_change=update).props("dense").classes("w-16")
+
+    def _weapon_editor(idx, wp, *, quantity_label) -> None:
         """One owned row's editor, rendered inside its inventory row."""
         with ui.column().classes(f"w-full gap-1 border-b border-{pal.fam}-900/10 pb-1"):
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
@@ -433,12 +443,7 @@ def build_gear(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                 # stack of javelins, so every weapon row carries it. It is a
                 # COUNT and nothing more: no engine reads it, because nothing
                 # derives an attack (decision 0008).
-                ui.number(value=wp.quantity, min=1, format="%d", label="Qty",
-                          on_change=lambda e, wp=wp: (
-                              setattr(wp, "quantity",
-                                      max(1, int(e.value or 1))),
-                              _inventory.refresh(), changed())
-                          ).props("dense").classes("w-16")
+                _quantity_editor(wp, quantity_label)
                 _library_button("weapons", wp)
                 ui.button(icon="delete", on_click=lambda e=None, idx=idx: remove_item("weapons", idx)).props("flat dense round")
             with ui.expansion("Edit stats", icon="tune").classes("w-full"):
@@ -467,23 +472,17 @@ def build_gear(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                          on_change=lambda e, wp=wp: (setattr(wp, "notes", e.value), changed())).classes("w-full").props("dense")
 
 
-    def _goods_editor(idx, item) -> None:
-        """One owned row's editor, rendered inside its inventory row."""
+    def _goods_editor(idx, item, *, name_label, quantity_label) -> None:
+        # Update only the summary. Rebuilding the expansion loses input focus.
+        def rename(event):
+            item.name = event.value or ""
+            name_label.set_text(item.name or "(unnamed)")
+            changed()
+
         with ui.row().classes("w-full items-center gap-2 no-wrap"):
-            # ⚠ `_inventory.refresh()`, never `body.refresh()`: the
-            # inventory panel is a different widget tree from this input,
-            # so refreshing it leaves the keystroke alone. Rebuilding the
-            # body from an input's on_change eats every character typed.
-            ui.input(value=item.name, label="Item",
-                     on_change=lambda e, it=item: (
-                         setattr(it, "name", e.value or ""),
-                         _inventory.refresh(), changed())
+            ui.input(value=item.name, label="Item", on_change=rename
                      ).props("dense").classes("flex-1")
-            ui.number(value=item.quantity, min=1, format="%d", label="Qty",
-                      on_change=lambda e, it=item: (
-                          setattr(it, "quantity", max(1, int(e.value or 1))),
-                          _inventory.refresh(), changed())
-                      ).props("dense").classes("w-16")
+            _quantity_editor(item, quantity_label)
             # LABELLED: a bare "•••" is not readable, and it is a cost, not a
             # rated trait.
             ui.label(f"Res {'•' * item.resources_cost}"
@@ -535,18 +534,15 @@ def build_gear(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                 # panels (human's ruling).
                 #
                 # `row.list_name` / `row.index` give the source object of each row.
-                editors = {"armor": _armor_editor, "weapons": _weapon_editor,
-                           "gear": _goods_editor, "artifacts": _artifact_editor}
                 for row in shown:
                   with ui.column().classes(
                           f"w-full gap-0 border-b border-{pal.fam}-900/10 pb-1"):
                     with ui.row().classes("w-full items-baseline gap-2 no-wrap"):
                         # Marked so a test can address the INVENTORY's rows.
-                        ui.label(row.name).classes(
+                        name_label = ui.label(row.name).classes(
                             "text-sm leading-tight shrink-0").mark("inv-row")
-                        if row.quantity > 1:
-                            ui.label(f"×{row.quantity}").classes(
-                                "text-xs opacity-70 shrink-0")
+                        quantity_label = ui.label(f"×{row.quantity}").classes(
+                            "text-xs opacity-70 shrink-0").set_visibility(row.quantity > 1)
                         ui.label(row.detail).classes(
                             "text-xs opacity-70 flex-1 min-w-0 truncate")
                         for tag in viewmod.inventory_row_tags(row):
@@ -557,6 +553,13 @@ def build_gear(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                             ui.label("Res " + "•" * row.resources_cost).classes(
                                 "text-xs opacity-60 shrink-0")
                     with ui.expansion("Edit", icon="tune").classes("w-full"):
+                        editors = {
+                            "armor": _armor_editor,
+                            "artifacts": _artifact_editor,
+                            "weapons": partial(_weapon_editor, quantity_label=quantity_label),
+                            "gear": partial(_goods_editor, name_label=name_label,
+                                            quantity_label=quantity_label),
+                        }
                         owner = getattr(character, row.list_name)
                         if row.index < len(owner):
                             editors[row.list_name](row.index, owner[row.index])

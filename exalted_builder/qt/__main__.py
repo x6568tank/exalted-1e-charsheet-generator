@@ -50,6 +50,7 @@ def open_character(argv: list[str]) -> tuple[Character, Path, str]:
 
 
 def main() -> None:
+    smoke = sys.argv[1:] == ["--smoke-test"]
     app = QApplication(sys.argv)
     # ⚠ Wayland gets no icon pixels from setWindowIcon. KWin matches the app_id of the
     # surface to an installed .desktop entry. With no identity, the title bar shows a
@@ -58,7 +59,8 @@ def main() -> None:
     app.setApplicationName(branding.APP_NAME)
     app.setOrganizationName(branding.ORG_NAME)
     app.setDesktopFileName(branding.APP_ID)
-    branding.install_desktop_entry()      # returns None on failure; never fatal
+    if not smoke:
+        branding.install_desktop_entry()
     # Set the icon on the APPLICATION, not on the window. Every window then gets it,
     # including the separate QMainWindow of the party/ST screen. An absent file leaves
     # Qt's default icon. This must not be fatal.
@@ -74,9 +76,17 @@ def main() -> None:
             icon.addFile(str(path))
         app.setWindowIcon(icon)
     ruleset = rules_db.load_app_ruleset(_DATA_DIR)
-    character, save_path, complaint = open_character(sys.argv)
+    character, save_path, complaint = open_character(sys.argv[:1] if smoke else sys.argv)
     win = MainWindow(ruleset, character, save_path)
     win.show()
+    if smoke:
+        from exalted_builder.ui import pdf, view
+        app.processEvents()
+        document = pdf.build_pdf(view.build_sheet_view(ruleset, character))
+        if not win.isVisible() or not document.startswith(b"%PDF-"):
+            raise SystemExit(1)
+        win.close()
+        return
     if complaint:
         QMessageBox.warning(win, "Exalted 1e", complaint)
     sys.exit(app.exec())

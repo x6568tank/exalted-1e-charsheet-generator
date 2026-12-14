@@ -45,12 +45,18 @@ spec landed. A tag would have published a release that looked complete — two g
 assets, no failures — with no native app on it. The build scripts were the
 Qt spec's only callers. **A build that is not in the matrix does not exist to a tag.**
 
-⚠ A headless runner builds a GUI app fine: PyInstaller only *collects* the Qt platform
-plugins. What needs a display is running the result, on the user's machine.
+The release workflow first runs the same checks as a pull request. Both build
+jobs then start their executable offscreen and render a PDF in memory. The publish
+job waits for both smoke tests to pass before attaching either file to a release.
 
-**Dry-run a change to this workflow with `workflow_dispatch` before tagging** — it
-uploads the artifacts and skips the release step, so a broken row cannot leave a
-half-populated public release behind.
+Use **Run workflow** on a branch to test both builds without publishing. To check a
+local Linux build, run the following command from the repository root.
+
+```bash
+QT_QPA_PLATFORM=offscreen ./dist/ExaltedBuilderQt --smoke-test
+```
+
+A successful run exits with status zero. It skips desktop registration.
 
 ## Quickest path: the build scripts
 
