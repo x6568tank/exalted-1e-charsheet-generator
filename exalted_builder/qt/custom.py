@@ -45,13 +45,14 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import custom_content, rules_db
 from exalted_builder.custom_content import CustomContentError
 from exalted_builder.models.rules import CharmType, SpellCircle
 from exalted_builder.ui import theme
 from exalted_builder.ui import view as viewmod
 
-from .editor import _FavoredPicker, _FilterCombo
+from .trait_widgets import _FavoredPicker, _FilterCombo
 from .layout import clear_layout, empty_note
 from .theme import CUSTOM, MUTED, accent as accent_light
 
@@ -165,7 +166,7 @@ class CustomPage(QWidget):
     `notify` shows a temporary message. `on_change` calls the shell, thus the readout bar
     is correct after a delete leaves a character with an unknown Charm id."""
 
-    def __init__(self, ruleset, ctx, *, notify=None, on_change=None,
+    def __init__(self, ruleset, ctx: EditorContext, *, notify=None, on_change=None,
                  custom_dir: Path | None = None, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset

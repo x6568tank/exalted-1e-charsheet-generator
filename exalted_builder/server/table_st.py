@@ -36,6 +36,7 @@ import logging
 from pathlib import Path
 import time
 
+from ..editor_context import HostedContext
 from ..engine import advancement, lifecycle
 from ..engine.house_rule_actions import apply_table_rules, set_house_rule, set_rule
 from ..models.adversary import ENEMY
@@ -107,7 +108,7 @@ class TableStoryteller:
     """
 
     def __init__(self, tables: TableStore, store: CharacterStore,
-                 sessions: SessionRegistry, log: TableLog) -> None:
+                 sessions: SessionRegistry[HostedContext], log: TableLog) -> None:
         self.tables = tables
         self.store = store
         self.sessions = sessions
@@ -355,7 +356,7 @@ class TableStoryteller:
         `peek`, never `ctx_for`. Return None for a file that does not read."""
         ctx = self.sessions.peek(row.id)
         if ctx is not None:
-            return ctx["char"]
+            return ctx.character
         try:
             return self.store.load(row)
         except Exception:                           # noqa: BLE001 - report it as failed

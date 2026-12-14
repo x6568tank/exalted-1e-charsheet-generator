@@ -100,7 +100,7 @@ For the same static checks locally, install `.[dev,qt,checks]` and run
 .venv/bin/python -m mypy
 ```
 
-Ruff checks for syntax and name errors. The initial mypy scope covers six modules
+Ruff checks for syntax and name errors. The initial mypy scope covers the modules
 listed in `pyproject.toml`, including persistence and the hosted session registry.
 
 Some checks compare the shipped text against

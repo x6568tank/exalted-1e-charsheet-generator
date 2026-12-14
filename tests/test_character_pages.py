@@ -19,6 +19,7 @@ from nicegui.testing import User
 
 pytest.importorskip("bcrypt")
 
+from exalted_builder.editor_context import HostedContext
 from exalted_builder import custom_content, persistence, rules_db  # noqa: E402
 from exalted_builder.engine import lifecycle  # noqa: E402
 from exalted_builder.models.character import Character  # noqa: E402
@@ -95,10 +96,10 @@ async def test_new_character_opens_its_own_page(user: User) -> None:
 
     (row,) = _store().list_for(user_id)
     ctx = state.REGISTRY.ctx_for(row.id)
-    assert ctx["path"] == _store().path_for(row)
-    assert ctx["custom_dir"] == _store().custom_dir(user_id)
+    assert ctx.save_path == _store().path_for(row)
+    assert ctx.custom_dir == _store().custom_dir(user_id)
 
-    ctx["char"].name = "Saved Through The Page"
+    ctx.character.name = "Saved Through The Page"
     user.find(marker="top-bar-save").click()
     await user.should_see("Saved")
     assert _store().load(row).name == "Saved Through The Page"
@@ -189,11 +190,11 @@ async def test_unlock_after_xp_warns_before_it_unlocks(user: User) -> None:
     await user.should_see("Campaign copy")
     user.find(marker="top-bar-unlock").click()
     await user.should_see("16 XP")
-    assert state.REGISTRY.ctx_for(copy.id)["char"].chargen_locked, "Unlocked before the confirm."
+    assert state.REGISTRY.ctx_for(copy.id).character.chargen_locked, "Unlocked before the confirm."
 
     user.find(marker="unlock-confirm").click()
     await user.should_see(marker="top-bar-lock")
-    assert not state.REGISTRY.ctx_for(copy.id)["char"].chargen_locked
+    assert not state.REGISTRY.ctx_for(copy.id).character.chargen_locked
 
 
 @pytest.mark.asyncio
@@ -292,18 +293,18 @@ async def _player_with_a_copy(create_user):
     return player, player_id, st_id, table, copy, solo
 
 
-async def _open(user: User, row) -> dict:
+async def _open(user: User, row) -> HostedContext:
     await user.open(home.character_url(row.id))
     await user.should_see("Identity")
     return state.REGISTRY.ctx_for(row.id)
 
 
-def _assert_solo_bindings(ctx: dict, player_id: int, solo_ctx: dict) -> None:
+def _assert_solo_bindings(ctx: HostedContext, player_id: int, solo_ctx: HostedContext) -> None:
     library = _store().custom_dir(player_id)
-    assert ctx["row"].table_id is None
-    assert ctx["custom_dir"] == library
-    assert ctx["library_dir"] == library
-    assert ctx["ruleset"] is solo_ctx["ruleset"], "The copy keeps the RuleSet of the campaign."
+    assert ctx.row.table_id is None
+    assert ctx.custom_dir == library
+    assert ctx.library_dir == library
+    assert ctx.ruleset is solo_ctx.ruleset, "The copy keeps the RuleSet of the campaign."
 
 
 @pytest.mark.asyncio
@@ -316,8 +317,8 @@ async def test_a_copy_out_of_its_campaign_loses_the_campaign_bindings(
     player, player_id, st_id, table, copy, solo = await _player_with_a_copy(create_user)
     solo_ctx = await _open(player, solo)
     ctx = await _open(player, copy)
-    assert ctx["custom_dir"] != _store().custom_dir(player_id), "The probe is invalid."
-    held = ctx["char"]
+    assert ctx.custom_dir != _store().custom_dir(player_id), "The probe is invalid."
+    held = ctx.character
 
     tables = TableStore(db_path=state.DB, root=state.ROOT)
     if how == "remove":
@@ -329,7 +330,7 @@ async def test_a_copy_out_of_its_campaign_loses_the_campaign_bindings(
     ctx = await _open(player, copy)
 
     _assert_solo_bindings(ctx, player_id, solo_ctx)
-    assert ctx["char"] is held, "The rebind replaced the Character that a page holds."
+    assert ctx.character is held, "The rebind replaced the Character that a page holds."
 
 
 @pytest.mark.asyncio
@@ -354,7 +355,7 @@ async def test_the_party_page_is_not_on_the_server(user: User) -> None:
 DOWNLOAD_PROMPT = "Downloads to your browser's download folder."
 
 
-async def _new_character(user: User) -> dict:
+async def _new_character(user: User) -> HostedContext:
     """Press New character on /home. Return the context of the new character."""
     await user.should_see(marker="home-new", retries=20)
     before = set(state.REGISTRY.keys())
@@ -392,12 +393,12 @@ async def test_the_auto_save_timer_writes_the_character_file(user: User) -> None
     await _sign_up(user, "Harmonious")
     ctx = await _new_character(user)
 
-    ctx["char"].name = "AutoSavedName"
+    ctx.character.name = "AutoSavedName"
     assert _timers(user), "The page registered no timer."
     for timer in _timers(user):
         timer.callback()
 
-    assert persistence.load_character(ctx["path"], absorb_custom=False).name == "AutoSavedName"
+    assert persistence.load_character(ctx.save_path, absorb_custom=False).name == "AutoSavedName"
 
 
 @pytest.mark.asyncio
@@ -410,32 +411,32 @@ async def test_two_accounts_auto_save_to_their_own_files(create_user) -> None:
     ctx_a = await _new_character(a)
     await _sign_up(b, "Radiant")
     ctx_b = await _new_character(b)
-    ctx_a["char"].name, ctx_b["char"].name = "AccountAName", "AccountBName"
+    ctx_a.character.name, ctx_b.character.name = "AccountAName", "AccountBName"
 
     for user in (a, b):
         for timer in _timers(user):
             timer.callback()
 
-    assert ctx_a["path"] != ctx_b["path"]
-    assert persistence.load_character(ctx_a["path"], absorb_custom=False).name == "AccountAName"
-    assert persistence.load_character(ctx_b["path"], absorb_custom=False).name == "AccountBName"
+    assert ctx_a.save_path != ctx_b.save_path
+    assert persistence.load_character(ctx_a.save_path, absorb_custom=False).name == "AccountAName"
+    assert persistence.load_character(ctx_b.save_path, absorb_custom=False).name == "AccountBName"
 
 
 @pytest.mark.asyncio
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_download_gives_the_character_and_keeps_the_save_target(user: User) -> None:
-    """🐞 The trap of section 5.1c: the desktop download helpers move `ctx["path"]`
+    """🐞 The trap of section 5.1c: the desktop download helpers move `ctx.save_path`
     to the downloaded name. On the server that moves the auto-save target."""
     await _sign_up(user, "Harmonious")
     ctx = await _new_character(user)
-    path_before, dir_before = ctx["path"], ctx["dir"]
-    ctx["char"].name = "DownloadedName"
+    path_before, dir_before = ctx.save_path, ctx.directory
+    ctx.character.name = "DownloadedName"
 
     user.find(marker="top-bar-download").click()
     response = await user.download.next()
 
     assert persistence.character_from_json(response.text).name == "DownloadedName"
-    assert (ctx["path"], ctx["dir"]) == (path_before, dir_before)
+    assert (ctx.save_path, ctx.directory) == (path_before, dir_before)
 
 
 @pytest.mark.asyncio
@@ -595,7 +596,7 @@ async def test_delete_asks_and_keeps_the_copies(user: User) -> None:
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_an_open_page_of_a_deleted_character_does_not_write_it_again(
         create_user) -> None:
-    """⚠ The auto-save of an open page writes to `ctx["path"]`. After a delete that
+    """⚠ The auto-save of an open page writes to `ctx.save_path`. After a delete that
     write must fail. If it does not, the file comes back with no row."""
     laptop = create_user()
     user_id = await _sign_up(laptop, "Harmonious")
@@ -614,7 +615,7 @@ async def test_an_open_page_of_a_deleted_character_does_not_write_it_again(
     phone.find(marker="home-confirm-delete").click()
     await phone.should_see("CHARACTERS (0)")
 
-    ctx["char"].name = "Written After The Delete"
+    ctx.character.name = "Written After The Delete"
     laptop.find(marker="top-bar-save").click()
     await laptop.should_see("Save failed")
     assert not _store().path_for(row).exists()
@@ -787,7 +788,7 @@ async def test_a_copy_whose_file_disagrees_opens_with_the_table_rules(user: User
     await user.open(home.character_url(copy.id))
     await user.should_see(marker="xp-by-storyteller")
 
-    held = state.REGISTRY.peek(copy.id)["char"]
+    held = state.REGISTRY.peek(copy.id).character
     assert held.house_rules.magic_for_everyone is True
     assert held.house_rules.mf_change_method == "swap"
     assert _store().load(copy).house_rules.magic_for_everyone is True
@@ -854,7 +855,7 @@ async def test_a_draft_opens_with_the_table_rules(user: User) -> None:
     await user.open(home.character_url(draft.id))
     await user.should_see(marker="draft-for-campaign")
 
-    assert state.REGISTRY.peek(draft.id)["char"].house_rules.restrict_chargen_ritual_level
+    assert state.REGISTRY.peek(draft.id).character.house_rules.restrict_chargen_ritual_level
 
 
 @pytest.mark.asyncio
@@ -893,16 +894,16 @@ async def test_open_editor_keeps_xp_across_cache_pressure(user: User) -> None:
     store = _store()
     other = store.create(owner, Character(id="other"))
     sessions.ctx_for(other.id)
-    row = ctx["row"]
+    row = ctx.row
     current = sessions.ctx_for(row.id)
-    current["char"].xp_earned = 10
-    store.save(row, current["char"])
-    ctx["char"].name = "Edited in the original tab"
+    current.character.xp_earned = 10
+    store.save(row, current.character)
+    ctx.character.name = "Edited in the original tab"
     for timer in _timers(user):
         timer.callback()
     saved = store.load(row)
     assert saved.xp_earned == 10
-    assert saved.name == ctx["char"].name
+    assert saved.name == ctx.character.name
 
 
 @pytest.mark.asyncio
@@ -913,16 +914,16 @@ async def test_closing_page_flushes_edits_then_releases_context(user: User) -> N
     sessions = state.REGISTRY
     sessions.max_sessions = 1
     store = _store()
-    row = ctx["row"]
+    row = ctx.row
     callbacks = [timer.callback for timer in _timers(user)]
-    ctx["char"].name = "Final edit"
+    ctx.character.name = "Final edit"
     user.client.delete()
     assert store.load(row).name == "Final edit"
     other = store.create(owner, Character(id="other"))
     sessions.ctx_for(other.id)
     assert sessions.peek(row.id) is None
-    assert ctx["path"] is None
-    ctx["char"].name = "Stale"
+    assert ctx.save_path is None
+    ctx.character.name = "Stale"
     for callback in callbacks:
         callback()
     assert store.load(row).name == "Final edit"

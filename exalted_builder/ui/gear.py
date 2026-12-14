@@ -31,7 +31,7 @@ from ..models.rules import RuleSet
 from . import catalogue as cataloguemod
 from . import theme
 from . import view as viewmod
-from .editor import DescribedSelect, _opts_with, panel_card
+from .trait_widgets import DescribedSelect, _opts_with, panel_card
 from .saving import SaveFn
 
 

@@ -29,7 +29,7 @@ from pathlib import Path
 
 from nicegui import context, ui
 
-from .. import persistence, rules_db
+from ..editor_context import load_with_rules
 from ..engine import (advancement, artifacts as artifactsmod, costs as costsmod,
                       derive as derivemod, merits as meritsmod, validate)
 from ..models.character import (Armor, ArtifactEntry, BackgroundEntry, Character,
@@ -40,7 +40,7 @@ from . import catalogue as cataloguemod
 from . import theme
 from . import view as viewmod
 from .saving import SaveFn, save_to_path
-from .editor import DescribedSelect, _opts_with, dot_track, panel_card
+from .trait_widgets import DescribedSelect, _opts_with, dot_track, panel_card
 
 _PKG = Path(__file__).resolve().parents[1]
 _DATA_DIR = _PKG / "data"
@@ -1227,10 +1227,8 @@ def build_advantages(ruleset: RuleSet, character: Character, save_fn: SaveFn,
 
 
 def load(character_path: Path | str | None = None) -> tuple[RuleSet, Character, Path]:
-    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
     path = Path(character_path) if character_path else _EXAMPLE
-    character = persistence.load_character(path)
-    return ruleset, character, path
+    return load_with_rules(path, _DATA_DIR)
 
 
 def main() -> None:

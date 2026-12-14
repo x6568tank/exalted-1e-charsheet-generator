@@ -24,6 +24,7 @@ from nicegui.testing import User
 
 pytest.importorskip("bcrypt")
 
+from exalted_builder.editor_context import HostedContext  # noqa: E402
 from exalted_builder.models.character import Character  # noqa: E402
 from exalted_builder.server import auth, config, db, site  # noqa: E402
 from exalted_builder.server.characters import CharacterStore  # noqa: E402
@@ -201,7 +202,7 @@ async def test_signup_logs_in_and_opens_the_home_page(user: User) -> None:
     assert user_id is not None, "Signup made no account."
 
 
-async def _new_character(user: User) -> dict:
+async def _new_character(user: User) -> HostedContext:
     """Press New character on /home. Return the context of the new character."""
     await user.should_see(marker="home-new", retries=20)
     before = set(state.REGISTRY.keys())
@@ -220,7 +221,7 @@ async def test_the_save_folder_is_the_account_folder(user: User) -> None:
     ctx = await _new_character(user)
 
     user_id = db.authenticate(state.DB, "Harmonious", state.PASSWORD)
-    assert ctx["path"].parent == state.ROOT / f"user-{user_id}" / "characters"
+    assert ctx.save_path.parent == state.ROOT / f"user-{user_id}" / "characters"
 
 
 @pytest.mark.asyncio
@@ -235,7 +236,7 @@ async def test_two_browsers_of_one_character_share_one_context(create_user) -> N
     ctx = await _new_character(laptop)
     await _log_in(phone, "Harmonious")
     await phone.should_see(marker="home-new", retries=20)
-    await phone.open(f"/character/{ctx['char'].id}")
+    await phone.open(f"/character/{ctx.character.id}")
     await phone.should_see("Identity")
 
     assert len(state.REGISTRY.keys()) == 1, (
@@ -257,7 +258,7 @@ async def test_two_accounts_get_two_contexts(create_user) -> None:
     two = await _new_character(second)
 
     assert one is not two
-    assert one["home_dir"] != two["home_dir"], "Two accounts save in one folder."
+    assert one.home_dir != two.home_dir, "Two accounts save in one folder."
 
 
 @pytest.mark.asyncio
@@ -384,14 +385,14 @@ async def test_save_in_a_full_account_folder_is_refused(user: User) -> None:
     and the character file is not written."""
     await _sign_up(user, "Harmonious")
     ctx = await _new_character(user)
-    ctx["path"].unlink()
-    ctx["path"].parent.mkdir(parents=True, exist_ok=True)
-    (ctx["path"].parent / "filler.bin").write_bytes(b"x" * (10 * 1024 * 1024))
+    ctx.save_path.unlink()
+    ctx.save_path.parent.mkdir(parents=True, exist_ok=True)
+    (ctx.save_path.parent / "filler.bin").write_bytes(b"x" * (10 * 1024 * 1024))
 
     user.find(marker="top-bar-save").click()
 
     await user.should_see("no space left")
-    assert not ctx["path"].exists(), "Save wrote into a full folder."
+    assert not ctx.save_path.exists(), "Save wrote into a full folder."
 
 
 # --------------------------------------------------------------------------- #

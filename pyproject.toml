@@ -93,6 +93,7 @@ select = ["E9", "F821", "F822", "F823"]
 files = [
     "exalted_builder/branding.py",
     "exalted_builder/build_info.py",
+    "exalted_builder/editor_context.py",
     "exalted_builder/persistence.py",
     "exalted_builder/qt/unsaved.py",
     "exalted_builder/server/session.py",

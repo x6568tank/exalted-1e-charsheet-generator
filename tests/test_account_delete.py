@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import persistence
 from exalted_builder.engine import lifecycle
 from exalted_builder.models.character import Character
@@ -154,17 +155,17 @@ def test_campaigns_run_lists_each_campaign_with_its_member_count(tables, store, 
 
 
 def test_an_open_page_does_not_write_a_character_back(tables, store, table) -> None:
-    """⚠ The eviction auto-saves the context to `ctx["path"]`. Without the None, the
+    """⚠ The eviction auto-saves the context to `ctx.save_path`. Without the None, the
     file of a deleted character is made again."""
     written = []
 
-    def evict(key: str, ctx: dict) -> None:
-        if ctx["path"] is not None:
+    def evict(key: str, ctx: EditorContext) -> None:
+        if ctx.save_path is not None:
             written.append(key)
-            ctx["path"].write_text("{}", encoding="utf-8")
+            ctx.save_path.write_text("{}", encoding="utf-8")
 
     sessions = SessionRegistry(
-        factory=lambda key: {"char": None, "path": store.path_for(store.row(key))},
+        factory=lambda key: EditorContext(store.load(store.row(key)), store.path_for(store.row(key))),
         on_evict=evict)
     rows = store.list_for(ALICE)
     for row in rows:

@@ -81,7 +81,7 @@ def test_shell_themes_to_the_splat_palette(ruleset, qtbot):
     qtbot.addWidget(win)
     assert win.palette().color(QPalette.Window).name() == qtheme.BG
     assert qtheme.accent(palette("Solar")) in win.styleSheet()
-    win._ctx["char"].exalt_type = "Dragon-Blooded"
+    win._ctx.character.exalt_type = "Dragon-Blooded"
     win._apply_chrome()
     assert qtheme.accent(palette("Dragon-Blooded")) in win.styleSheet()
     assert win.palette().color(QPalette.Window).name() == qtheme.BG
@@ -200,8 +200,8 @@ def test_shell_new_resets_the_character(ruleset, qtbot, monkeypatch):
     monkeypatch.setattr(qt_main_window.QMessageBox, "question",
                         staticmethod(lambda *a, **k: 16384))   # Yes
     win._confirm_new()
-    assert win._ctx["char"] is not char
-    assert win._ctx["char"].name == ""
+    assert win._ctx.character is not char
+    assert win._ctx.character.name == ""
 
 
 def test_the_advantages_rail_item_is_the_real_page(ruleset, qtbot):
@@ -259,7 +259,7 @@ def test_downtime_is_not_offered_before_the_lock(ruleset, qtbot):
     """`_xp_section` runs only post-lock, so the control cannot be reached in chargen."""
     win = MainWindow(ruleset, Character(id="char.new"), Path("/tmp/c.json"))
     qtbot.addWidget(win)
-    assert not win._ctx["char"].chargen_locked
+    assert not win._ctx.character.chargen_locked
 
 
 def test_the_downtime_age_is_a_calculator_field_not_a_character_trait(ruleset, qtbot):
@@ -275,7 +275,7 @@ def test_the_downtime_age_is_a_calculator_field_not_a_character_trait(ruleset, q
     assert win._downtime == {"age": 0, "years": 0}
     assert Character.model_fields["age"].annotation is str, (
         "Character.age went numeric — check it is still biography, not a rules trait")
-    char = win._ctx["char"]
+    char = win._ctx.character
     char.age = "three hundred years old"
     assert win._downtime["age"] == 0, "the calculator read the biography field"
 
@@ -368,9 +368,9 @@ def test_opening_the_party_window_loads_the_adversary_catalogue(ruleset, qtbot):
     loaded on demand — the same place `ui/builder.py` puts them for the webapp."""
     win = MainWindow(ruleset, _party_char(), Path("/tmp/c.json"))
     qtbot.addWidget(win)
-    assert win._ctx["adversary_catalog"] == {}
+    assert win._ctx.adversary_catalog == {}
     win.party_window()
-    assert len(win._ctx["adversary_catalog"]) > 40
+    assert len(win._ctx.adversary_catalog) > 40
 
 
 def test_open_in_builder_retargets_this_window_by_reference(ruleset, qtbot):
@@ -382,8 +382,8 @@ def test_open_in_builder_retargets_this_window_by_reference(ruleset, qtbot):
     member = _party_char("Harmonious Jade")
     party.add_character(member)
     win._open_member(0)
-    assert win._ctx["char"] is member
-    assert win._ctx["member"] == 0
+    assert win._ctx.character is member
+    assert win._ctx.member_index == 0
 
 
 def test_loading_a_character_forgets_the_party_member_it_was_editing(ruleset, qtbot):
@@ -394,7 +394,7 @@ def test_loading_a_character_forgets_the_party_member_it_was_editing(ruleset, qt
     win.party_window().add_character(_party_char("Jade"))
     win._open_member(0)
     win._apply_loaded(Character(id="c.other", name="Other"), None, "other")
-    assert win._ctx["member"] is None
+    assert win._ctx.member_index is None
 
 
 def test_a_new_character_forgets_the_party_member_too(ruleset, qtbot, monkeypatch):
@@ -406,7 +406,7 @@ def test_a_new_character_forgets_the_party_member_too(ruleset, qtbot, monkeypatc
     win.party_window().add_character(_party_char("Jade"))
     win._open_member(0)
     win._confirm_new()
-    assert win._ctx["member"] is None
+    assert win._ctx.member_index is None
 
 
 def test_closing_the_builder_takes_the_party_window_with_it(ruleset, qtbot):
@@ -541,12 +541,12 @@ def test_unlock_after_xp_asks_first(ruleset, qtbot, monkeypatch):
     monkeypatch.setattr(qt_main_window.QMessageBox, "question",
                         staticmethod(lambda *a, **k: QMessageBox.StandardButton.No))
     win._unlock()
-    assert win._ctx["char"].chargen_locked
+    assert win._ctx.character.chargen_locked
 
     monkeypatch.setattr(qt_main_window.QMessageBox, "question",
                         staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     win._unlock()
-    assert not win._ctx["char"].chargen_locked
+    assert not win._ctx.character.chargen_locked
 
 
 def test_cancel_protects_edits_on_load_new_open_member_and_close(
@@ -566,7 +566,7 @@ def test_cancel_protects_edits_on_load_new_open_member_and_close(
     win._confirm_new()
     win.party_window().add_character(_party_char("Other"))
     win._open_member(0)
-    assert win._ctx["char"] is char
+    assert win._ctx.character is char
     assert char.name == "Unsaved"
     assert not win.close()
     assert win.isVisible()
@@ -579,7 +579,7 @@ def test_close_requires_successful_save_and_allows_discard(ruleset, qtbot, monke
     win = MainWindow(ruleset, _party_char(), tmp_path / "first.json")
     qtbot.addWidget(win)
     win.show()
-    win._ctx["char"].name = "Edited"
+    win._ctx.character.name = "Edited"
     target = tmp_path / "saved.json"
     paths = iter(["", str(tmp_path), str(target)])
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (next(paths), ""))
@@ -590,10 +590,10 @@ def test_close_requires_successful_save_and_allows_discard(ruleset, qtbot, monke
     assert win.close()
     assert persistence.load_character(target).name == "Edited"
     win.show()
-    win._ctx["char"].name = "Discard me"
+    win._ctx.character.name = "Discard me"
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Discard)
     win._confirm_new()
-    assert win._ctx["char"].name == ""
+    assert win._ctx.character.name == ""
     assert persistence.load_character(target).name == "Edited"
 
 
@@ -616,7 +616,7 @@ def test_party_edits_survive_cancel_and_prompt_once_on_exit(ruleset, qtbot, monk
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (str(target), ""))
     party._load_party()
     party._confirm_new_party()
-    assert win._ctx["party"].members[0].character is member
+    assert win._ctx.party.members[0].character is member
     assert not win.close()
     prompts = []
     def save(parent, *args):

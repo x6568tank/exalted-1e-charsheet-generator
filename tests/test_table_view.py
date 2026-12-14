@@ -171,13 +171,13 @@ async def test_a_health_click_marks_the_object_that_the_character_page_holds(
     _, _, table, players = await _campaign(create_user, "Ashes of Dawn")
     (player, _, copy), = players
     await player.open(chrome.character_url(copy.id))
-    held = state.REGISTRY.peek(copy.id)["char"]
+    held = state.REGISTRY.peek(copy.id).character
 
     await player.open(chrome.table_url(table.id))
     player.find(marker="you-health-0").click()
 
     await player.should_see(marker="you-health-0", content="/")
-    assert state.REGISTRY.peek(copy.id)["char"] is held
+    assert state.REGISTRY.peek(copy.id).character is held
     assert held.play.health[0] == Damage.BASHING
     assert _load(copy).play.health[0] == Damage.BASHING
 
@@ -194,7 +194,7 @@ async def test_a_health_click_with_no_character_page_open_is_saved(create_user) 
 
     await player.should_see(marker="you-health-1", content="x")
     assert _load(copy).play.health[1] == Damage.LETHAL
-    assert state.REGISTRY.peek(copy.id)["char"].play.health[1] == Damage.LETHAL
+    assert state.REGISTRY.peek(copy.id).character.play.health[1] == Damage.LETHAL
 
 
 @pytest.mark.asyncio
@@ -362,7 +362,7 @@ async def test_the_poll_reads_an_open_context_before_the_file(create_user) -> No
     await st.open(chrome.table_url(table.id))
     await st.should_see(marker=f"other-health-{copy.id}-0")
 
-    live = state.REGISTRY.ctx_for(copy.id)["char"]
+    live = state.REGISTRY.ctx_for(copy.id).character
     engineplay.cycle_mark(live, 0, 7)
 
     await st.should_see(marker=f"other-health-{copy.id}-0", content="/",
@@ -868,7 +868,7 @@ async def test_a_grant_reaches_the_object_that_the_players_page_holds(create_use
     st, _, table, players = await _campaign(create_user, "Ashes of Dawn", "Gearheart")
     (player, _, copy), (_, _, other) = players
     await player.open(chrome.character_url(copy.id))
-    held = state.REGISTRY.peek(copy.id)["char"]
+    held = state.REGISTRY.peek(copy.id).character
 
     await st.open(chrome.table_url(table.id))
     await st.should_see(marker="st-grant-form")
@@ -876,7 +876,7 @@ async def test_a_grant_reaches_the_object_that_the_players_page_holds(create_use
 
     await st.should_see(marker="st-award-1")
     await st.should_see("+5 XP to Ashes of Dawn, Gearheart — Session one")
-    assert state.REGISTRY.peek(copy.id)["char"] is held
+    assert state.REGISTRY.peek(copy.id).character is held
     assert held.xp_earned == 5
     assert _load(copy).xp_earned == 5
     assert _load(other).xp_earned == 5
@@ -1087,7 +1087,7 @@ async def test_the_storyteller_unlocks_a_copy_after_a_warning(create_user) -> No
     character.xp_log.append(XpEntry(target="essence", from_rating=2, to_rating=3, cost=16))
     _characters().save(copy, character)
     await player.open(chrome.character_url(copy.id))
-    held = state.REGISTRY.peek(copy.id)["char"]
+    held = state.REGISTRY.peek(copy.id).character
     await st.open(chrome.table_url(table.id))
     await st.should_see(marker=f"st-copy-{copy.id}")
 
@@ -1115,14 +1115,14 @@ async def test_a_table_switch_reaches_the_object_that_the_players_page_holds(
     st, _, table, players = await _campaign(create_user, "Ashes of Dawn", "Gearheart")
     (player, _, copy), (_, _, other) = players
     await player.open(chrome.character_url(copy.id))
-    held = state.REGISTRY.peek(copy.id)["char"]
+    held = state.REGISTRY.peek(copy.id).character
     await st.open(chrome.table_url(table.id))
     await st.should_see(marker="st-house-rules")
 
     _one(st, "st-rule-magic_for_everyone").set_value(True)
 
     await st.should_see("House rule: Magic for Everyone — On")
-    assert state.REGISTRY.peek(copy.id)["char"] is held
+    assert state.REGISTRY.peek(copy.id).character is held
     assert held.house_rules.magic_for_everyone is True
     assert _load(other).house_rules.magic_for_everyone is True
     assert _tables().house_rules(table.id).magic_for_everyone is True
@@ -1150,7 +1150,7 @@ async def test_the_storyteller_grants_one_character_a_permission(create_user) ->
     st, _, table, players = await _campaign(create_user, "Ashes of Dawn", "Gearheart")
     (player, _, copy), (_, _, other) = players
     await player.open(chrome.character_url(copy.id))
-    held = state.REGISTRY.peek(copy.id)["char"]
+    held = state.REGISTRY.peek(copy.id).character
     await st.open(chrome.table_url(table.id))
     await st.should_see(marker=f"st-copy-{copy.id}")
 
@@ -1669,7 +1669,7 @@ async def test_the_storyteller_marks_an_npc_from_its_side(create_user) -> None:
     st.find(marker=f"npc-{npc.id}-health-0").click()
 
     await _eventually(lambda: _one(st, f"npc-{npc.id}-health-0").text != "")
-    live = state.REGISTRY.peek(npc.id)["char"]
+    live = state.REGISTRY.peek(npc.id).character
     assert live.play is not None and live.play.health[0] is not None
     assert _load(npc).play.health[0] is not None
 
@@ -1769,7 +1769,7 @@ async def test_the_weapon_in_hand_is_set_on_you_play_through_the_live_context(
     lifecycle.lock_chargen(character)
     copy = _member(table, player_id, _characters().create(player_id, character).id)
     await player.open(chrome.character_url(copy.id))
-    held = state.REGISTRY.peek(copy.id)["char"]
+    held = state.REGISTRY.peek(copy.id).character
 
     await player.open(chrome.table_url(table.id))
     await player.should_see(marker="you-in-hand")
@@ -1781,7 +1781,7 @@ async def test_the_weapon_in_hand_is_set_on_you_play_through_the_live_context(
     assert _load(copy).play.in_hand == "Daiklave"
     assert int(_one(player, "you-init").text.split()[1]) == \
         int(unarmed.split()[1]) + 3
-    assert state.REGISTRY.peek(copy.id)["char"] is held
+    assert state.REGISTRY.peek(copy.id).character is held
 
 
 @pytest.mark.asyncio

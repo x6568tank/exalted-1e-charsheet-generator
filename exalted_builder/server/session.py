@@ -10,10 +10,10 @@ edits one `Character` (section 3.1). The hosted server must not do this.
 
 The contract:
 
-  * `ctx_for(key)` returns the SAME dict for the same key. The GM handoff repoints
-    `ctx["char"]` by reference and then loads a new page. A copy breaks it, and no
+  * `ctx_for(key)` returns the same context for the same key. The GM handoff repoints
+    `ctx.character` by reference and then loads a new page. A copy breaks it, and no
     test outside this file fails.
-  * Two keys get two dicts. The factory makes each one.
+  * Two keys get two contexts. The factory makes each one.
   * Idle and capacity eviction skip pinned contexts. The count limit is soft
     while more editors are open than the cache can hold.
   * An evicted session rebuilds from the factory on its next request.
@@ -38,6 +38,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 import time
+from typing import Generic, TypeVar
+
+T = TypeVar("T")
 
 # One hour idle, and 200 live sessions. Both are memory settings, not rules.
 # A context holds one Character and one Party, thus the cost of a session is small
@@ -47,19 +50,19 @@ _DEFAULT_MAX_SESSIONS = 200
 
 
 @dataclass
-class _Entry:
+class _Entry(Generic[T]):
     """One live context and the time of its last use."""
 
-    ctx: dict
+    ctx: T
     last_used: float
     viewers: int = 0
 
 
 @dataclass
-class SessionRegistry:
+class SessionRegistry(Generic[T]):
     """The live contexts of all browser sessions.
 
-    `factory` takes a session key and returns a new context dict. The registry
+    `factory` takes a session key and returns a new context. The registry
     calls it on the first request of a session, and again after an eviction.
 
     `max_idle_seconds` and `max_sessions` bound the registry. `sweep` applies the
@@ -75,18 +78,18 @@ class SessionRegistry:
     instance shares state between tests.
     """
 
-    factory: Callable[[str], dict]
+    factory: Callable[[str], T]
     max_idle_seconds: float = _DEFAULT_MAX_IDLE_SECONDS
     max_sessions: int = _DEFAULT_MAX_SESSIONS
-    on_evict: Callable[[str, dict], None] | None = None
+    on_evict: Callable[[str, T], None] | None = None
     clock: Callable[[], float] = time.monotonic
-    _entries: dict[str, _Entry] = field(default_factory=dict, init=False, repr=False)
+    _entries: dict[str, _Entry[T]] = field(default_factory=dict, init=False, repr=False)
 
     # ----------------------------------------------------------------- #
     # Read
     # ----------------------------------------------------------------- #
 
-    def ctx_for(self, key: str) -> dict:
+    def ctx_for(self, key: str) -> T:
         """Return the context of session `key`, and record the use.
 
         Build the context from the factory if the session has none. Apply the
@@ -122,7 +125,7 @@ class SessionRegistry:
 
         return release
 
-    def peek(self, key: str) -> dict | None:
+    def peek(self, key: str) -> T | None:
         """Return the context of session `key`, or None. Do not build one, and do
         not record a use.
 

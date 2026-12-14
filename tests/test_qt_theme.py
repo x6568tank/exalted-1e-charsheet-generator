@@ -22,6 +22,7 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 from PySide6.QtCore import QRect
 from PySide6.QtWidgets import QCheckBox, QPushButton, QVBoxLayout, QWidget
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.qt import theme as qtheme
 from exalted_builder.ui import theme
 
@@ -113,7 +114,7 @@ def _document_pages(ruleset):
     from exalted_builder.qt.party import ReferencePage
     from exalted_builder.qt.sheet import SheetPage
     char = Character(id="c", name="Tirnis", exalt_type="Dragon-Blooded")
-    return [SheetPage(ruleset, {"char": char}), ReferencePage(ruleset)]
+    return [SheetPage(ruleset, EditorContext(char)), ReferencePage(ruleset)]
 
 
 def test_no_document_surface_is_a_white_page_on_the_dark_app(qtbot, ruleset):

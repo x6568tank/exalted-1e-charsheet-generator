@@ -16,14 +16,15 @@ same machinery; the party helpers below mirror the character ones one for one.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import hashlib
 import json
 import os
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from pydantic import TypeAdapter
 
@@ -75,20 +76,33 @@ def default_save_dir() -> Path:
     return Path.cwd()
 
 
+Document = Character | Party
+_Document = TypeVar("_Document", Character, Party)
 _SAVE_VERSION = 1
 _DOCUMENT = TypeAdapter(dict[str, Any])
 _PARTY_FIELDS = Party.model_fields.keys() - Character.model_fields.keys()
 _CHARACTER_FIELDS = Character.model_fields.keys() - Party.model_fields.keys()
 
 
-def _serialize(document: Character | Party, kind: str) -> str:
+def document_digest(document: Document) -> str:
+    """Fingerprint the editable state without reading the homebrew library."""
+    return hashlib.sha256(document.model_dump_json().encode("utf-8")).hexdigest()
+
+
+def _characters(document: Document) -> list[Character]:
+    if isinstance(document, Character):
+        return [document]
+    return [member.character for member in document.members]
+
+
+def _serialize(document: Document) -> str:
+    kind = "character" if isinstance(document, Character) else "party"
     # Keep fields at the top level so older readers can still open new saves.
     return json.dumps({"document_type": kind, "schema_version": _SAVE_VERSION,
                        **document.model_dump(mode="json")}, ensure_ascii=False, indent=2)
 
 
-def _read_document(data: str, expected: str) -> dict:
-    raw = _DOCUMENT.validate_json(data)
+def _check_document(raw: dict, expected: str) -> None:
     tagged = "document_type" in raw
     if tagged or "schema_version" in raw:
         version = raw.get("schema_version")
@@ -106,12 +120,24 @@ def _read_document(data: str, expected: str) -> dict:
             raise ValueError("Expected a party file. Choose a party save.")
     elif party_fields:
         raise ValueError("Expected a character file. Choose a character save.")
-    return raw
+
+
+def _parse(data: str, model: type[_Document]) -> _Document:
+    raw = _DOCUMENT.validate_json(data)
+    _check_document(raw, "party" if model is Party else "character")
+    if model is Party and isinstance(raw.get("members"), list):
+        for member in raw["members"]:
+            if isinstance(member, dict) and isinstance(member.get("character"), dict):
+                _check_document(member["character"], "character")
+    document = model.model_validate(raw)
+    for character in _characters(document):
+        _split_rated_specialties(character)
+    return document
 
 
 def character_to_json(character: Character) -> str:
     """Serialise a Character to an indented JSON string."""
-    return _serialize(character, "character")
+    return _serialize(character)
 
 
 def _split_rated_specialties(character: Character) -> None:
@@ -134,9 +160,7 @@ def _split_rated_specialties(character: Character) -> None:
 def character_from_json(data: str) -> Character:
     """Parse a Character from a JSON string. Raises pydantic.ValidationError if
     the data is structurally invalid."""
-    character = Character.model_validate(_read_document(data, "character"))
-    _split_rated_specialties(character)
-    return character
+    return _parse(data, Character)
 
 
 # A check that runs before each write, or None. It takes the path and the size of
@@ -201,6 +225,37 @@ def _custom_content():
     return custom_content
 
 
+def absorb_definitions(document: Document, *, custom_dir: str | os.PathLike | None) -> list[str]:
+    """Import carried homebrew from every character after the whole document validates."""
+    library = _custom_content()
+    return [key for character in _characters(document)
+            for key in library.absorb_definitions(character, custom_dir=custom_dir)]
+
+
+def _prepare(document: Document, custom_dir: str | os.PathLike | None) -> Document:
+    # A download or a failed write must leave live definitions untouched.
+    snapshot = document.model_copy(deep=True)
+    library = _custom_content()
+    for character in _characters(snapshot):
+        library.embed_definitions(character, custom_dir=custom_dir)
+    return snapshot
+
+
+def export_json(document: Document, *, custom_dir: str | os.PathLike | None) -> str:
+    """Prepare a portable download without changing the editor or its save target."""
+    return _serialize(_prepare(document, custom_dir))
+
+
+def _save(document: Document, path: str | os.PathLike, embed_custom: bool,
+          custom_dir: str | os.PathLike | None) -> Path:
+    snapshot = _prepare(document, custom_dir) if embed_custom else document
+    written = atomic_write(path, _serialize(snapshot))
+    if embed_custom:
+        for live, saved in zip(_characters(document), _characters(snapshot), strict=True):
+            live.custom_definitions = saved.custom_definitions
+    return written
+
+
 def save_character(character: Character, path: str | os.PathLike, *,
                    embed_custom: bool = True,
                    custom_dir: str | os.PathLike | None = None) -> Path:
@@ -213,9 +268,7 @@ def save_character(character: Character, path: str | os.PathLike, *,
 
     `embed_custom=False` writes the character as it is, with no library read.
     """
-    if embed_custom:
-        _custom_content().embed_definitions(character, custom_dir=custom_dir)
-    return atomic_write(path, character_to_json(character))
+    return _save(character, path, embed_custom, custom_dir)
 
 
 def load_character(path: str | os.PathLike, *, absorb_custom: bool = True,
@@ -231,7 +284,7 @@ def load_character(path: str | os.PathLike, *, absorb_custom: bool = True,
     text = Path(path).read_text(encoding="utf-8")
     character = character_from_json(text)
     if absorb_custom:
-        _custom_content().absorb_definitions(character, custom_dir=custom_dir)
+        absorb_definitions(character, custom_dir=custom_dir)
     return character
 
 
@@ -261,16 +314,13 @@ def normalize_party_filename(text: str, party: Party) -> str:
 
 def party_to_json(party: Party) -> str:
     """Serialise a Party to an indented JSON string."""
-    return _serialize(party, "party")
+    return _serialize(party)
 
 
 def party_from_json(data: str) -> Party:
     """Parse a Party from a JSON string. Raises pydantic.ValidationError if the
     data is structurally invalid."""
-    party = Party.model_validate(_read_document(data, "party"))
-    for member in party.members:
-        _split_rated_specialties(member.character)
-    return party
+    return _parse(data, Party)
 
 
 def save_party(party: Party, path: str | os.PathLike, *, embed_custom: bool = True,
@@ -280,11 +330,7 @@ def save_party(party: Party, path: str | os.PathLike, *, embed_custom: bool = Tr
     A party embeds full Character copies, so each member gets the same homebrew
     treatment a standalone save does — otherwise the GM's party file would be the one
     save format that loses custom Charms."""
-    if embed_custom:
-        cc = _custom_content()
-        for member in party.members:
-            cc.embed_definitions(member.character, custom_dir=custom_dir)
-    return atomic_write(path, party_to_json(party))
+    return _save(party, path, embed_custom, custom_dir)
 
 
 def load_party(path: str | os.PathLike, *, absorb_custom: bool = True,
@@ -294,7 +340,5 @@ def load_party(path: str | os.PathLike, *, absorb_custom: bool = True,
     member."""
     party = party_from_json(Path(path).read_text(encoding="utf-8"))
     if absorb_custom:
-        cc = _custom_content()
-        for member in party.members:
-            cc.absorb_definitions(member.character, custom_dir=custom_dir)
+        absorb_definitions(party, custom_dir=custom_dir)
     return party

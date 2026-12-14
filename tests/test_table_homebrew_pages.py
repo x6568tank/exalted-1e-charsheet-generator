@@ -375,10 +375,10 @@ async def test_a_copy_page_holds_the_campaign_rules_not_the_library(create_user)
     await player.should_see("Ashes")
 
     ctx = state.REGISTRY.peek(copy.id)
-    assert "custom.oath" in ctx["ruleset"].charms
-    assert "custom.mine" not in ctx["ruleset"].charms
-    assert ctx["custom_dir"] == tables.homebrew_dir(table.id)
-    assert ctx["library_dir"] is None
+    assert "custom.oath" in ctx.ruleset.charms
+    assert "custom.mine" not in ctx.ruleset.charms
+    assert ctx.custom_dir == tables.homebrew_dir(table.id)
+    assert ctx.library_dir is None
 
 
 @pytest.mark.asyncio
@@ -396,8 +396,8 @@ async def test_a_draft_page_holds_the_campaign_rules_and_the_library(create_user
     await player.should_see(marker="draft-for-campaign")
 
     ctx = state.REGISTRY.peek(draft.id)
-    assert {"custom.oath", "custom.mine"} <= set(ctx["ruleset"].charms)
-    assert ctx["library_dir"] == _characters().custom_dir(player_id)
+    assert {"custom.oath", "custom.mine"} <= set(ctx.ruleset.charms)
+    assert ctx.library_dir == _characters().custom_dir(player_id)
 
 
 # --------------------------------------------------------------------------- #
@@ -425,7 +425,7 @@ async def test_the_storytellers_save_reaches_a_draft(create_user) -> None:
     await _author_in_the_form(st, "Storm Oath")
     await st.should_see("Storm Oath")
 
-    charms = state.REGISTRY.peek(draft.id)["ruleset"].charms
+    charms = state.REGISTRY.peek(draft.id).ruleset.charms
     assert {"custom.storm-oath", "custom.mine"} <= set(charms)
 
 
@@ -444,7 +444,7 @@ async def test_a_save_on_home_reaches_a_draft(create_user) -> None:
     await _author_in_the_form(player, "Quiet Step")
     await player.should_see("Quiet Step")
 
-    charms = state.REGISTRY.peek(draft.id)["ruleset"].charms
+    charms = state.REGISTRY.peek(draft.id).ruleset.charms
     assert {"custom.quiet-step", "custom.oath"} <= set(charms)
 
 
@@ -466,6 +466,6 @@ async def test_save_to_library_on_a_draft_keeps_the_campaign_layer(create_user) 
     await player.should_see(marker="save-to-library")
     player.find(marker="save-to-library").click()
 
-    rules = state.REGISTRY.peek(draft.id)["ruleset"]
+    rules = state.REGISTRY.peek(draft.id).ruleset
     assert any(w.name == "Old Sword" for w in rules.weapon_catalog.values())
     assert "custom.oath" in rules.charms

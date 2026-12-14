@@ -15,6 +15,7 @@ log lines and the notes files of that id.
 
 from __future__ import annotations
 
+from exalted_builder.editor_context import HostedContext
 from contextlib import closing
 import shutil
 
@@ -34,7 +35,7 @@ def campaigns_run(tables: TableStore, user_id: int) -> list[tuple[str, int]]:
 
 
 def delete_account(user_id: int, *, characters: CharacterStore, tables: TableStore,
-                   sessions: SessionRegistry | None = None) -> None:
+                   sessions: SessionRegistry[HostedContext] | None = None) -> None:
     """Delete account `user_id` and each thing that it owns. Keep its tombstone row.
 
     Delete each campaign that it runs, and leave each other campaign. Remove its
@@ -51,10 +52,10 @@ def delete_account(user_id: int, *, characters: CharacterStore, tables: TableSto
     with closing(db.connect(tables.db_path)) as connection, connection:
         connection.execute("DELETE FROM join_requests WHERE user_id = ?", (user_id,))
     for row in characters.list_for(user_id):
-        # ⚠ An open page auto-saves to `ctx["path"]` at the eviction. Without the
+        # ⚠ An open page auto-saves to `ctx.save_path` at the eviction. Without the
         # None, that save makes the file again. See `server/home._delete`.
         if sessions is not None and row.id in sessions:
-            sessions.ctx_for(row.id)["path"] = None
+            sessions.ctx_for(row.id).save_path = None
             sessions.discard(row.id)
         characters.delete(user_id, row.id)
     shutil.rmtree(characters.account_dir(user_id), ignore_errors=True)

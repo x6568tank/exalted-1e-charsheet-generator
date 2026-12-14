@@ -29,6 +29,7 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 
 from PySide6.QtWidgets import QLabel, QListWidget, QPushButton
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import persistence
 from exalted_builder.engine import advancement, combo_actions, lifecycle
 from exalted_builder.models.character import Character
@@ -46,7 +47,7 @@ def _load(stem):
 
 def _page(ruleset, character, notes=None, on_change=None):
     sink = notes if notes is not None else []
-    return CombosPage(ruleset, {"char": character},
+    return CombosPage(ruleset, EditorContext(character),
                       notify=lambda text, kind="info": sink.append((kind, text)),
                       on_change=on_change)
 
@@ -93,7 +94,7 @@ def test_the_system_is_read_per_call_not_cached(ruleset, qtbot):
     page = _page(ruleset, char)
     qtbot.addWidget(page)
     assert page._noun() == "Combo"
-    page._ctx["char"] = _load("gearheart")
+    page._ctx.character = _load("gearheart")
     assert page._noun() == "Array"
 
 
@@ -102,7 +103,7 @@ def test_a_splat_that_builds_neither_gets_no_sub_tab(ruleset, qtbot):
     attempt with a validation error is worse than no tab."""
     ghost = Character(id="c.ghost", exalt_type="Ghost", essence_rating=2)
     assert not viewmod.has_combos_tab(ruleset, ghost)
-    page = CharmsPage(ruleset, {"char": ghost})
+    page = CharmsPage(ruleset, EditorContext(ghost))
     qtbot.addWidget(page)
     assert not any(page.tabs.tabText(i) in ("Combos", "Arrays")
                    for i in range(page.tabs.count()))
@@ -316,7 +317,7 @@ def test_building_a_combo_pings_the_owning_page(ruleset, qtbot):
 
 
 def test_the_charms_tab_wires_the_sub_tab_with_on_change(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": _load("ashes-of-dawn")})
+    page = CharmsPage(ruleset, EditorContext(_load("ashes-of-dawn")))
     qtbot.addWidget(page)
     index = next(i for i in range(page.tabs.count())
                  if page.tabs.tabText(i) == "Combos")
@@ -329,7 +330,7 @@ def test_the_shared_detail_pane_is_hidden_on_the_combos_sub_tab(ruleset, qtbot):
     """⚠ This is the ONE sub-tab with its own detail pane. The other sub-tabs feed the
     shared `QTextBrowser`, thus it must hide the shared pane: else two detail panes
     show."""
-    page = CharmsPage(ruleset, {"char": _load("ashes-of-dawn")})
+    page = CharmsPage(ruleset, EditorContext(_load("ashes-of-dawn")))
     qtbot.addWidget(page)
     combos = next(i for i in range(page.tabs.count())
                   if page.tabs.tabText(i) == "Combos")

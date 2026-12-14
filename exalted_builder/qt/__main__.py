@@ -75,8 +75,8 @@ def main() -> None:
         for path in sizes:
             icon.addFile(str(path))
         app.setWindowIcon(icon)
-    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
     character, save_path, complaint = open_character(sys.argv[:1] if smoke else sys.argv)
+    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
     win = MainWindow(ruleset, character, save_path)
     win.show()
     if smoke:

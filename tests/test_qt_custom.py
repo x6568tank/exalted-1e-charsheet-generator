@@ -32,6 +32,7 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 from PySide6.QtWidgets import (QComboBox, QLabel, QLineEdit, QMessageBox,
                                QPushButton, QSpinBox, QTextEdit)
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import custom_content
 from exalted_builder.models.character import Character
 from exalted_builder.qt import custom as custommod
@@ -41,7 +42,7 @@ from exalted_builder.ui import view as viewmod
 
 def _page(ruleset, tmp_path, notes=None, on_change=None):
     sink = notes if notes is not None else []
-    page = CustomPage(ruleset, {"char": Character(id="c.custom", exalt_type="Solar")},
+    page = CustomPage(ruleset, EditorContext(Character(id="c.custom", exalt_type="Solar")),
                       custom_dir=Path(tmp_path),
                       notify=lambda text, kind="info": sink.append((kind, text)),
                       on_change=on_change)

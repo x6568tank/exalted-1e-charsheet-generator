@@ -19,6 +19,7 @@ from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import (QCheckBox, QLabel, QLineEdit, QPushButton,
                                QSpinBox)
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import (advancement, charm_actions, lifecycle,
                                     refit, validate)
 from exalted_builder.models.character import (AbilityName, Character,
@@ -58,7 +59,7 @@ def _select_path(page, path_id):
 def test_solar_page_tabs(ruleset, qtbot):
     # ⚠ Combos sits between the trees and Spells since — it moved here from
     # the rail, because a Combo is assembled out of Charms the character already owns.
-    page = CharmsPage(ruleset, {"char": Character(id="char.new", exalt_type="Solar")})
+    page = CharmsPage(ruleset, EditorContext(Character(id="char.new", exalt_type="Solar")))
     qtbot.addWidget(page)
     assert _visible_tabs(page) == ["Charms", "Martial Arts", "Combos", "Spells",
                                    "Thaumaturgy"]
@@ -66,7 +67,7 @@ def test_solar_page_tabs(ruleset, qtbot):
 
 
 def test_ghost_page_tabs(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": Character(id="char.new", exalt_type="Ghost")})
+    page = CharmsPage(ruleset, EditorContext(Character(id="char.new", exalt_type="Ghost")))
     qtbot.addWidget(page)
     tabs = _visible_tabs(page)
     assert "Charms" not in tabs          # ghosts have no Charm trees
@@ -77,7 +78,7 @@ def test_ghost_page_tabs(ruleset, qtbot):
 
 def test_melee_tree_renders_nodes_edges(qtbot, ruleset):
     char = Character(id="char.new")
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     view = page._tree_views["abilities"]
     graph = view.graph
@@ -116,7 +117,7 @@ def test_wide_levels_sub_row():
 
 def test_click_selects_node_and_shows_detail(qtbot, ruleset):
     char = Character(id="char.new")
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     view = page._tree_views["abilities"]
     node_item = next(i for i in view.scene().items() if isinstance(i, NodeItem))
@@ -137,7 +138,7 @@ def _learnable_char():
 
 
 def _first_available(ruleset, char):
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     view = page._tree_views["abilities"]
     return [i.node.id for i in view.scene().items()
             if isinstance(i, NodeItem) and i.node.state == "available"]
@@ -147,7 +148,7 @@ def test_charms_learn_appends_in_chargen(qtbot, ruleset):
     char = _learnable_char()
     avail = _first_available(ruleset, char)
     assert avail
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._toggle_charm(avail[0])
     assert avail[0] in char.charms
@@ -159,7 +160,7 @@ def test_charms_buy_post_lock_spends_xp(qtbot, ruleset):
     lifecycle.lock_chargen(char, ruleset)
     avail = _first_available(ruleset, char)
     assert avail
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     available_before = advancement.xp_available(char)
     page._toggle_charm(avail[0])
@@ -169,7 +170,7 @@ def test_charms_buy_post_lock_spends_xp(qtbot, ruleset):
 
 def test_charms_learn_thaum_art(qtbot, ruleset):
     char = _learnable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     picker = build_thaum_picker(ruleset, char)
     arts = [r for r in picker.arts if r.available]
@@ -181,7 +182,7 @@ def test_charms_learn_thaum_art(qtbot, ruleset):
 
 def test_charms_learn_thaum_art_specialty(qtbot, ruleset):
     char = _learnable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     picker = build_thaum_picker(ruleset, char)
     art = next((a for a in picker.arts if a.specialties), None)
@@ -196,7 +197,7 @@ def test_charms_learn_thaum_art_specialty(qtbot, ruleset):
 
 def test_charms_thaum_buy_flips_button_and_unlearns(qtbot, ruleset):
     char = _learnable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     picker = build_thaum_picker(ruleset, char)
     formula = next(r for r in picker.formulas if r.available)
@@ -220,7 +221,7 @@ def test_charms_thaum_buy_flips_button_and_unlearns(qtbot, ruleset):
 
 def test_charms_thaum_orientation_combo_for_first_buy(qtbot, ruleset):
     char = _learnable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     picker = build_thaum_picker(ruleset, char)
     formula = next(r for r in picker.formulas if r.available)
@@ -245,7 +246,7 @@ def test_a_further_regional_version_can_be_bought(qtbot, ruleset):
     `add_thaum_orientation` had no Qt caller at all."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     owned = _own_a_ritual(ruleset, char, page)
     assert owned.orientations == [Orientation.REALM.value]
@@ -263,7 +264,7 @@ def test_the_detail_panel_names_the_versions_you_know(qtbot, ruleset):
     from the pre-purchase row, so the line moved only when you re-clicked the entry."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _own_a_ritual(ruleset, char, page)
     assert f"Known in: {Orientation.REALM.value}" in page.detail.toPlainText()
@@ -278,7 +279,7 @@ def test_all_five_versions_leaves_nothing_to_add(qtbot, ruleset):
     no purchase left, so neither the combo nor the button may offer one."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _own_a_ritual(ruleset, char, page)
     for _ in range(4):
@@ -293,7 +294,7 @@ def test_a_custom_ritual_can_be_written_for_this_character(qtbot, ruleset):
     this control since Thaumaturgy shipped; the port had no way to write one."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 3
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._add_custom_ritual("Whisper of the Salt Road", 2)
     entry = next((r for r in char.thaumaturgy.rituals if r.name == "Whisper of the Salt Road"),
@@ -317,7 +318,7 @@ def test_an_aspect_can_be_bought_narrowed(qtbot, ruleset):
     was full price, whatever the player meant."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     art, spec = _summoning(ruleset, char)
     page._selected_thaum = ("art_specialty", art, spec)
@@ -337,7 +338,7 @@ def test_narrowing_is_offered_only_where_the_book_offers_it(qtbot, ruleset):
     specialty you wrote yourself — one you invented is as narrow as you made it."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     picker = build_thaum_picker(ruleset, char)
     other = next(a for a in picker.arts if not a.allows_narrowing and a.specialties)
@@ -366,7 +367,7 @@ def test_a_narrowed_aspect_says_so_in_the_panel(qtbot, ruleset):
     fact has to appear somewhere the player looks."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     art, spec = _summoning(ruleset, char)
     page._selected_thaum = ("art_specialty", art, spec)
@@ -385,7 +386,7 @@ def test_a_specialty_of_your_own_can_be_bought(qtbot, ruleset):
     offered only the printed aspects."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     art = build_thaum_picker(ruleset, char).arts[0]
     page._selected_thaum = ("art", art)
@@ -405,7 +406,7 @@ def test_writing_a_specialty_with_no_art_selected_is_refused(qtbot, ruleset):
     selected" must say so rather than land the specialty on an arbitrary Art."""
     said = []
     char = _learnable_char()
-    page = CharmsPage(ruleset, {"char": char},
+    page = CharmsPage(ruleset, EditorContext(char),
                       notify=lambda text, kind="info": said.append((kind, text)))
     qtbot.addWidget(page)
     page._selected_thaum = None
@@ -419,7 +420,7 @@ def test_a_science_can_be_stepped_back_down_in_chargen(qtbot, ruleset):
     no Qt caller, so a mis-click was unfixable without editing the save."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     science = next(s for s in build_thaum_picker(ruleset, char).sciences if s.can_raise)
     page._selected_thaum = ("science", science)
@@ -437,7 +438,7 @@ def test_a_locked_character_gets_no_lower_button(qtbot, ruleset):
     ledger's undo, not through a free setter that would leave the ledger lying."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 5
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     science = next(s for s in build_thaum_picker(ruleset, char).sciences if s.can_raise)
     page._selected_thaum = ("science", science)
@@ -457,7 +458,7 @@ def test_the_rituals_tab_carries_the_authoring_row(qtbot, ruleset):
     was missing, not the engine call."""
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 3
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     name = page.findChild(QLineEdit, "thaum.custom_ritual.name")
     level = page.findChild(QSpinBox, "thaum.custom_ritual.level")
@@ -476,7 +477,7 @@ def test_writing_a_ritual_the_character_cannot_learn_is_refused(qtbot, ruleset):
     said = []
     char = _learnable_char()
     char.abilities[AbilityName.OCCULT] = 1
-    page = CharmsPage(ruleset, {"char": char},
+    page = CharmsPage(ruleset, EditorContext(char),
                       notify=lambda text, kind="info": said.append((kind, text)))
     qtbot.addWidget(page)
     page._add_custom_ritual("Too Ambitious", 5)
@@ -491,7 +492,7 @@ def test_charms_remove_in_chargen(qtbot, ruleset):
     char = _learnable_char()
     avail = _first_available(ruleset, char)
     char.charms.append(avail[0])
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._toggle_charm(avail[0])
     assert avail[0] not in char.charms
@@ -499,7 +500,7 @@ def test_charms_remove_in_chargen(qtbot, ruleset):
 
 def test_wheel_zoom_scales(qtbot, ruleset):
     char = Character(id="char.new")
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     view = page._tree_views["abilities"]
     before = view.transform().m11()
@@ -516,11 +517,11 @@ def test_wheel_zoom_scales(qtbot, ruleset):
 # ------------------------------------------------------------------ #
 
 def test_lunar_gets_form_library_and_solar_does_not(ruleset, qtbot):
-    lunar = CharmsPage(ruleset, {"char": Character(
-        id="c.lunar", exalt_type="Lunar", caste="full-moon")},
+    lunar = CharmsPage(ruleset, EditorContext(Character(
+        id="c.lunar", exalt_type="Lunar", caste="full-moon")),
         notify=lambda *a, **k: None)
     qtbot.addWidget(lunar)
-    solar = CharmsPage(ruleset, {"char": Character(id="c.solar", exalt_type="Solar")},
+    solar = CharmsPage(ruleset, EditorContext(Character(id="c.solar", exalt_type="Solar")),
                        notify=lambda *a, **k: None)
     qtbot.addWidget(solar)
     assert "Form Library" in _visible_tabs(lunar)
@@ -529,7 +530,7 @@ def test_lunar_gets_form_library_and_solar_does_not(ruleset, qtbot):
 
 def test_form_library_totem_and_rows_edit_through(ruleset, qtbot):
     char = Character(id="c.lunar", exalt_type="Lunar", caste="full-moon")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._add_form()
     page._totem_field.setText("Wolf")
@@ -546,7 +547,7 @@ def test_form_library_totem_and_rows_edit_through(ruleset, qtbot):
 
 def test_form_library_add_and_remove_forms(ruleset, qtbot):
     char = Character(id="c.lunar", exalt_type="Lunar", caste="full-moon")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._add_form()
     char.animal_forms[0].name = "Wolf"
@@ -560,7 +561,7 @@ _VAT_CHARM = "alchemical.close-combat.tactical-analysis-engrams"
 
 
 def _vat_page(ruleset, char, qtbot):
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     return page
 
@@ -613,11 +614,11 @@ def _elemental_char():
 
 
 def test_elemental_origin_godblooded_gets_the_tab(ruleset, qtbot):
-    elemental = CharmsPage(ruleset, {"char": _elemental_char()},
+    elemental = CharmsPage(ruleset, EditorContext(_elemental_char()),
                            notify=lambda *a, **k: None)
     qtbot.addWidget(elemental)
-    divine = CharmsPage(ruleset, {"char": Character(
-        id="gb2", exalt_type="God-Blooded", caste="god-blooded", origin="Divine")},
+    divine = CharmsPage(ruleset, EditorContext(Character(
+        id="gb2", exalt_type="God-Blooded", caste="god-blooded", origin="Divine")),
         notify=lambda *a, **k: None)
     qtbot.addWidget(divine)
     assert "Elemental Powers" in _visible_tabs(elemental)
@@ -625,7 +626,7 @@ def test_elemental_origin_godblooded_gets_the_tab(ruleset, qtbot):
 
 
 def test_elemental_powers_listed_but_locked_without_merit(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": _elemental_char()},
+    page = CharmsPage(ruleset, EditorContext(_elemental_char()),
                       notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     assert page._elemental_list.count() == 9
@@ -640,7 +641,7 @@ def test_elemental_powers_listed_but_locked_without_merit(ruleset, qtbot):
 def test_elemental_powers_learn_and_drop_in_chargen(ruleset, qtbot):
     char = _elemental_char()
     char.merits_flaws.append(MeritFlawPurchase(merit_id="mf.elemental-dominion"))
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._toggle_elemental("elemental.aegis")
     assert "elemental.aegis" in char.elemental_powers
@@ -653,7 +654,7 @@ def test_elemental_powers_buy_post_lock_spends_xp_and_locks_button(ruleset, qtbo
     char.merits_flaws.append(MeritFlawPurchase(merit_id="mf.elemental-dominion"))
     advancement.add_xp(char, 100)
     lifecycle.lock_chargen(char, ruleset)
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     available_before = advancement.xp_available(char)
     page._toggle_elemental("elemental.aegis")
@@ -670,11 +671,11 @@ def test_elemental_powers_buy_post_lock_spends_xp_and_locks_button(ruleset, qtbo
 
 
 def test_dragonkings_get_paths_tab_and_solar_does_not(ruleset, qtbot):
-    dk = CharmsPage(ruleset, {"char": Character(
-        id="dk", exalt_type="Dragon-Kings", caste="pterok")},
+    dk = CharmsPage(ruleset, EditorContext(Character(
+        id="dk", exalt_type="Dragon-Kings", caste="pterok")),
         notify=lambda *a, **k: None)
     qtbot.addWidget(dk)
-    solar = CharmsPage(ruleset, {"char": Character(id="s", exalt_type="Solar")},
+    solar = CharmsPage(ruleset, EditorContext(Character(id="s", exalt_type="Solar")),
                        notify=lambda *a, **k: None)
     qtbot.addWidget(solar)
     assert "Paths" in _visible_tabs(dk)
@@ -683,7 +684,7 @@ def test_dragonkings_get_paths_tab_and_solar_does_not(ruleset, qtbot):
 
 def test_paths_pre_lock_dot_track_writes_paths(ruleset, qtbot):
     char = Character(id="dk", exalt_type="Dragon-Kings", caste="pterok")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     track = _select_path(page, "dk.solid-earth")
     # A chargen Path rating is a free setter — the dot track writes character.paths.
@@ -699,7 +700,7 @@ def test_paths_pre_lock_dot_track_writes_paths(ruleset, qtbot):
 def test_paths_favoured_renders_saved_breed_path(ruleset, qtbot):
     char = Character(id="dk", exalt_type="Dragon-Kings", caste="pterok")
     char.favored_path = "dk.celestial-air"     # a breed path — illegal-but-possible
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     assert page._fav_path_combo.currentData() == "dk.celestial-air"
 
@@ -707,7 +708,7 @@ def test_paths_favoured_renders_saved_breed_path(ruleset, qtbot):
 def test_paths_favoured_pick_sets_favored_path(ruleset, qtbot):
     # ⚠ The handler must read its own combo, not a shared loop variable.
     char = Character(id="dk", exalt_type="Dragon-Kings", caste="pterok")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._fav_path_combo.setCurrentIndex(page._fav_path_combo.findData("dk.solid-earth"))
     assert char.favored_path == "dk.solid-earth"
@@ -721,7 +722,7 @@ def test_paths_favoured_stale_id_does_not_crash(ruleset, qtbot):
     # index the catalogue with a saved id).
     char = Character(id="dk", exalt_type="Dragon-Kings", caste="pterok")
     char.favored_path = "dk.renamed-away"
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     assert page._fav_path_combo.currentData() == "dk.renamed-away"
 
@@ -730,7 +731,7 @@ def test_paths_post_lock_learn_spends_xp(ruleset, qtbot):
     char = Character(id="dk", exalt_type="Dragon-Kings", caste="pterok")
     advancement.add_xp(char, 100)
     lifecycle.lock_chargen(char, ruleset)
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     available_before = advancement.xp_available(char)
     _select_path(page, "dk.solid-earth")
@@ -746,7 +747,7 @@ def test_paths_post_lock_essence_cap_refuses(ruleset, qtbot):
     advancement.add_xp(char, 100)
     lifecycle.lock_chargen(char, ruleset)
     messages = []
-    page = CharmsPage(ruleset, {"char": char},
+    page = CharmsPage(ruleset, EditorContext(char),
                       notify=lambda t, k="info": messages.append(t))
     qtbot.addWidget(page)
     _select_path(page, "dk.solid-earth")
@@ -758,7 +759,7 @@ def test_paths_post_lock_essence_cap_refuses(ruleset, qtbot):
 def test_paths_selection_fills_detail_and_hides_on_other_tabs(ruleset, qtbot):
     char = Character(id="dk", exalt_type="Dragon-Kings", caste="pterok")
     char.paths.append(PathRating(path_id="dk.solid-earth", rating=2))
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     track = _select_path(page, "dk.solid-earth")
     assert page._selected_path == "dk.solid-earth"
@@ -774,7 +775,7 @@ def test_paths_selection_fills_detail_and_hides_on_other_tabs(ruleset, qtbot):
 # ---- Augmentation templates (Alchemical) ---------------------------------- #
 
 def test_alchemical_gets_augmentations_tab(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": Character(id="a", exalt_type="Alchemical")},
+    page = CharmsPage(ruleset, EditorContext(Character(id="a", exalt_type="Alchemical")),
                       notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     assert "Augmentations" in _visible_tabs(page)
@@ -792,7 +793,7 @@ def test_augmentation_templates_collapse_into_two_tree_nodes(ruleset, qtbot):
     # type (Transitory / Sustained) in every tree — including 'general' itself —
     # not as eighteen disconnected nodes.
     char = Character(id="a", exalt_type="Alchemical")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     view = page._tree_views["abilities"]
     cats = [view.category_combo.itemData(j) for j in range(view.category_combo.count())]
@@ -821,7 +822,7 @@ def test_augmentation_templates_collapse_into_two_tree_nodes(ruleset, qtbot):
 
 def test_augment_toggle_installs_and_removes(ruleset, qtbot):
     char = Character(id="a", exalt_type="Alchemical")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     aug_id = next(cid for cid in ruleset.charms
                   if cid.startswith("alchemical.general."))
@@ -838,7 +839,7 @@ def test_augment_toggle_installs_and_removes(ruleset, qtbot):
 def test_elemental_pre_lock_button_shows_bp_price(ruleset, qtbot):
     # A chargen Elemental Power costs bonus points (PG p.68) — the Learn button
     # carries the BP price on the chargen side, the way Thaumaturgy rows do.
-    page = CharmsPage(ruleset, {"char": _elemental_char()},
+    page = CharmsPage(ruleset, EditorContext(_elemental_char()),
                       notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._elemental_list.setCurrentRow(0)
@@ -850,7 +851,7 @@ def test_elemental_pre_lock_button_shows_bp_price(ruleset, qtbot):
 def test_form_library_add_button_is_pinned_below_the_list(ruleset, qtbot):
     # The "+ Add form" button lives in the page layout (pinned at the bottom), NOT
     # inside the scrolling forms list — adding forms must never move it.
-    page = CharmsPage(ruleset, {"char": Character(id="l", exalt_type="Lunar")},
+    page = CharmsPage(ruleset, EditorContext(Character(id="l", exalt_type="Lunar")),
                       notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     form_page = page.tabs.widget(_visible_tabs(page).index("Form Library"))
@@ -864,7 +865,7 @@ def test_augmentation_summary_node_selects_and_offers_pick(ruleset, qtbot):
     # Selecting a collapsed 'Transitory Augmentation' node shows the type's detail
     # and a Pick Attributes action (a Charm detail would not exist for the summary).
     char = Character(id="a", exalt_type="Alchemical")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     view = page._tree_views["abilities"]
     view.category_combo.setCurrentIndex(view.category_combo.findData("general"))
@@ -883,7 +884,7 @@ def test_alchemical_slots_readout_tracks_live_load(ruleset, qtbot):
     # The Slots readout is the LIVE load, not the frozen chargen snapshot — buying a
     # Charm moves it.
     char = Character(id="a", exalt_type="Alchemical")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._update_readout()
     before = page.readout.text()
@@ -899,7 +900,7 @@ def test_alchemical_slots_readout_tracks_live_load(ruleset, qtbot):
 def test_dragonking_readout_shows_path_dots_not_charms(ruleset, qtbot):
     char = Character(id="dk", exalt_type="Dragon-Kings", caste="pterok")
     char.paths.append(PathRating(path_id="dk.solid-earth", rating=2))
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     assert "Path dots: 2" in page.readout.text()
     assert "Charms:" not in page.readout.text()
@@ -907,7 +908,7 @@ def test_dragonking_readout_shows_path_dots_not_charms(ruleset, qtbot):
 
 def test_chargen_pick_bp_zero_until_pool_full(ruleset, qtbot):
     char = Character(id="s", exalt_type="Solar")
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     melee = [c.id for c in ruleset.charms.values()
              if c.category == "melee" and c.exalt_type == "Solar"]
@@ -924,13 +925,13 @@ def test_chargen_learn_button_shows_bp_when_pool_full(ruleset, qtbot):
     full = Character(id="s", exalt_type="Solar")
     for cid in melee[:10]:
         full.charms.append(cid)
-    page = CharmsPage(ruleset, {"char": full}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(full), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = melee[10]
     page._update_action()
     assert "BP" in page.action_btn.text()
     empty = Character(id="s2", exalt_type="Solar")
-    page2 = CharmsPage(ruleset, {"char": empty}, notify=lambda *a, **k: None)
+    page2 = CharmsPage(ruleset, EditorContext(empty), notify=lambda *a, **k: None)
     qtbot.addWidget(page2)
     page2._selected_node = melee[0]
     page2._update_action()
@@ -959,7 +960,7 @@ def test_the_build_cache_scans_for_the_augmentation_category_once(ruleset):
     """⚠ A PERFORMANCE guard, thus it pins the MECHANISM, not a time:
     `augmentation_category` scans the whole catalogue through `charm_matches_splat`.
     With the shared cache it runs exactly once for any number of groups."""
-    import exalted_builder.qt.charms as charmsmod
+    import exalted_builder.qt.charm_catalogue as charmsmod
 
     char = Character(id="c.cache", exalt_type="Alchemical", caste="orichalcum",
                      essence_rating=3)
@@ -1020,7 +1021,7 @@ def test_ox_body_node_offers_the_chooser_not_learn(ruleset, qtbot):
     # Ox-Body is bought as a PACKAGE into character.ox_body — an ordinary Learn would
     # be refused by charm_actions, so the button must open the chooser instead.
     char = _ox_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _select_charm_node(page, qtbot, validate.ox_body_charm_id(ruleset, char),
                        "endurance")
@@ -1030,7 +1031,7 @@ def test_ox_body_node_offers_the_chooser_not_learn(ruleset, qtbot):
 
 def test_ox_body_dialog_buys_one_package(ruleset, qtbot):
     char = _ox_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     oid = validate.ox_body_charm_id(ruleset, char)
     dialog = page._build_package_dialog(oid)
@@ -1048,7 +1049,7 @@ def test_a_one_pick_menu_replaces_rather_than_blocking(ruleset, qtbot):
     # Ox-Body picks exactly one variant, so its rows read as radio buttons: choosing
     # a second replaces the first instead of greying every other row out.
     char = _ox_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     dialog = page._build_package_dialog(validate.ox_body_charm_id(ruleset, char))
     qtbot.addWidget(dialog)
@@ -1062,7 +1063,7 @@ def test_a_one_pick_menu_replaces_rather_than_blocking(ruleset, qtbot):
 
 def test_ox_body_dialog_removes_a_chargen_package(ruleset, qtbot):
     char = _ox_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     oid = validate.ox_body_charm_id(ruleset, char)
     dialog = page._build_package_dialog(oid)
@@ -1082,7 +1083,7 @@ def test_a_locked_package_dialog_prices_in_xp_and_offers_no_remove(ruleset, qtbo
     char.essence_rating = 2
     lifecycle.lock_chargen(char, ruleset)
     char.xp_earned = 50
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     dialog = page._build_package_dialog(validate.ox_body_charm_id(ruleset, char))
     qtbot.addWidget(dialog)
@@ -1092,7 +1093,7 @@ def test_a_locked_package_dialog_prices_in_xp_and_offers_no_remove(ruleset, qtbo
 
 def test_gift_dialog_needs_two_and_honours_the_chain(ruleset, qtbot):
     char = _gift_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     dialog = page._build_package_dialog(validate.gift_charm_id(ruleset, char))
     qtbot.addWidget(dialog)
@@ -1111,7 +1112,7 @@ def test_gift_dialog_needs_two_and_honours_the_chain(ruleset, qtbot):
 
 def test_unchecking_a_gift_prunes_what_depended_on_it(ruleset, qtbot):
     char = _gift_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     dialog = page._build_package_dialog(validate.gift_charm_id(ruleset, char))
     qtbot.addWidget(dialog)
@@ -1125,7 +1126,7 @@ def test_an_ordinary_charm_still_has_no_package_dialog(ruleset, qtbot):
     # The negative control: only the two package Charms get the chooser, and the
     # discriminator is the character's own package ids, not a name or a category.
     char = _ox_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     ordinary = next(cid for cid in ruleset.charms if cid.startswith("solar.melee."))
     assert page._build_package_dialog(ordinary) is None
@@ -1137,7 +1138,7 @@ def test_picking_a_gift_does_not_rebuild_the_rows(ruleset, qtbot):
     # scrolls to whatever has it. A pick changes no row's EXISTENCE, so it syncs in
     # place — the identity of the widgets is the thing being asserted.
     char = _gift_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     dialog = page._build_package_dialog(validate.gift_charm_id(ruleset, char))
     qtbot.addWidget(dialog)
@@ -1154,7 +1155,7 @@ def test_charms_tab_tells_the_shell_its_budget_moved(ruleset, qtbot):
     # touched. Every purchase path here funnels through _update_readout.
     char = _learnable_char()
     beats = []
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None,
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None,
                       on_change=lambda: beats.append(1))
     qtbot.addWidget(page)
     beats.clear()
@@ -1203,8 +1204,8 @@ def _splat_row(page, tab_label):
 
 
 def test_splat_dropdown_is_hidden_without_the_privilege(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": Character(id="c", exalt_type="Solar",
-                                                  caste="dawn")})
+    page = CharmsPage(ruleset, EditorContext(Character(id="c", exalt_type="Solar",
+                                                  caste="dawn")))
     qtbot.addWidget(page)
     _, combo = _splat_row(page, "Charms")
     assert [combo.itemData(i) for i in range(combo.count())] == ["Solar"]
@@ -1215,7 +1216,7 @@ def test_splat_dropdown_is_hidden_without_the_privilege(ruleset, qtbot):
 
 
 def test_eclipse_is_offered_other_splats(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": _eclipse()})
+    page = CharmsPage(ruleset, EditorContext(_eclipse()))
     qtbot.addWidget(page)
     _, combo = _splat_row(page, "Charms")
     offered = [combo.itemData(i) for i in range(combo.count())]
@@ -1225,7 +1226,7 @@ def test_eclipse_is_offered_other_splats(ruleset, qtbot):
 
 
 def test_switching_splat_restocks_the_categories_and_the_tree(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": _eclipse()})
+    page = CharmsPage(ruleset, EditorContext(_eclipse()))
     qtbot.addWidget(page)
     view, combo = _splat_row(page, "Charms")
     native = [view.category_combo.itemData(i)
@@ -1250,7 +1251,7 @@ def test_a_purchase_does_not_revert_a_foreign_tree_to_the_native_splat(ruleset, 
     hardcoded `character.exalt_type`, so the tree silently snapped back to the native
     splat on the next click. Nothing else on screen showed it."""
     char = _eclipse(chargen_locked=False)
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     view, combo = _splat_row(page, "Charms")
     combo.setCurrentIndex([combo.itemData(i)
@@ -1276,7 +1277,7 @@ def _flags(page, detail):
 def test_no_flags_renders_nothing(ruleset, qtbot):
     """Nothing is rendered as nothing, never as an empty box."""
     char = _learnable_char()
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     plain = build_charm_detail(ruleset, char, _first_available(ruleset, char)[0])
     assert _flags(page, plain) == ""
@@ -1284,7 +1285,7 @@ def test_no_flags_renders_nothing(ruleset, qtbot):
 
 def test_a_foreign_charm_says_it_costs_double(ruleset, qtbot):
     char = _eclipse()
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     view, combo = _splat_row(page, "Charms")
     combo.setCurrentIndex([combo.itemData(i)
@@ -1300,7 +1301,7 @@ def test_a_calling_charm_is_marked_discounted(ruleset, qtbot):
     calling = validate.calling_charm_ids(ruleset, char)
     if not calling:
         pytest.skip("no Calling in this ruleset discounts any Charm")
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     detail = build_charm_detail(ruleset, char, sorted(calling)[0])
     assert "Calling Charm" in _flags(page, detail)
@@ -1310,7 +1311,7 @@ def test_a_camp_granted_charm_says_it_cost_no_pick(ruleset, qtbot):
     char = _learnable_char()
     cid = _first_available(ruleset, char)[0]
     char.granted_charms = [cid]
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     out = _flags(page, build_charm_detail(ruleset, char, cid))
     assert "training camp" in out and "no Charm pick" in out
@@ -1322,7 +1323,7 @@ def test_an_immaculate_charm_is_named_as_one(ruleset, qtbot):
     if cid is None:
         pytest.skip("no Immaculate Charm in this ruleset")
     char = Character(id="c", exalt_type="Dragon-Blooded")
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     detail = build_charm_detail(ruleset, char, cid)
     assert "Immaculate Order Charm" in _flags(page, detail)
@@ -1334,12 +1335,12 @@ def test_a_homebrew_charm_is_marked_as_unbacked(ruleset, qtbot):
     if cid is None:
         # ⚠ Negative control rebuilt on a synthetic subject rather than deleted: the
         # shipped catalogue holds no homebrew, so there is no real Charm to assert on.
-        page = CharmsPage(ruleset, {"char": _learnable_char()})
+        page = CharmsPage(ruleset, EditorContext(_learnable_char()))
         qtbot.addWidget(page)
         fake = SimpleNamespace(id="custom.x", custom=True, foreign_splat="")
         assert "homebrew" in _flags(page, fake)
         return
-    page = CharmsPage(ruleset, {"char": _learnable_char()})
+    page = CharmsPage(ruleset, EditorContext(_learnable_char()))
     qtbot.addWidget(page)
     assert "homebrew" in _flags(page, build_charm_detail(ruleset, _learnable_char(), cid))
 
@@ -1396,7 +1397,7 @@ def _show_repeatable(ruleset, page, charm_id):
 
 def test_add_another_is_hidden_until_the_charm_is_owned(ruleset, qtbot):
     char = _repeatable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _show_repeatable(ruleset, page, REPEATABLE)
     assert page.again_btn.isHidden()               # unowned: Learn, not Add another
@@ -1409,7 +1410,7 @@ def test_add_another_appends_a_copy_rather_than_removing(ruleset, qtbot):
     """⚠ The whole point: `toggle_charm` on an owned Charm REMOVES it. A second copy
     has to call the learn half directly."""
     char = _repeatable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _show_repeatable(ruleset, page, REPEATABLE)
     page._toggle_charm(REPEATABLE)
@@ -1426,7 +1427,7 @@ def test_add_another_disappears_at_the_cap(ruleset, qtbot):
     char = _repeatable_char()
     cap = validate._repeatable_purchase_cap(ruleset.charms[REPEATABLE], char)
     assert cap == 3                                  # the printed flat ceiling
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _show_repeatable(ruleset, page, REPEATABLE)
     page._toggle_charm(REPEATABLE)
@@ -1447,7 +1448,7 @@ def test_add_another_is_offered_post_lock_with_its_xp_price(ruleset, qtbot):
     char.charms = [REPEATABLE]
     char.chargen_locked = True
     char.xp_earned = 100
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _show_repeatable(ruleset, page, REPEATABLE)
     _select(page, REPEATABLE)
@@ -1483,7 +1484,7 @@ def test_the_cap_still_binds_post_lock(ruleset, qtbot):
     char.xp_earned = 500
     with pytest.raises(advancement.AdvancementError):
         charm_actions.learn_charm(ruleset, char, REPEATABLE)
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _show_repeatable(ruleset, page, REPEATABLE)
     _select(page, REPEATABLE)
@@ -1495,7 +1496,7 @@ def test_add_another_hides_when_the_selection_moves_on(ruleset, qtbot):
     early returns would each have to remember, and one that forgot would offer
     "Add another" against somebody else's Charm."""
     char = _repeatable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     _show_repeatable(ruleset, page, REPEATABLE)
     page._toggle_charm(REPEATABLE)
@@ -1528,7 +1529,7 @@ def _pick_category(view, key):
 
 
 def test_a_style_tree_shows_its_style_text(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": _learnable_char()})
+    page = CharmsPage(ruleset, EditorContext(_learnable_char()))
     qtbot.addWidget(page)
     view = _styles_view(page)
     key = view.category_combo.currentData()
@@ -1551,7 +1552,7 @@ def test_a_category_with_no_authored_style_renders_nothing(ruleset, qtbot):
     char.abilities[AbilityName.MARTIAL_ARTS] = 5
     char.abilities[AbilityName.OCCULT] = 5
     char.essence_rating = 3
-    page = CharmsPage(ruleset, {"char": char})
+    page = CharmsPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     view = _styles_view(page)
     if not _pick_category(view, "martial_arts:enlightenment"):
@@ -1561,7 +1562,7 @@ def test_a_category_with_no_authored_style_renders_nothing(ruleset, qtbot):
 
 
 def test_the_style_panel_follows_the_category(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": _learnable_char()})
+    page = CharmsPage(ruleset, EditorContext(_learnable_char()))
     qtbot.addWidget(page)
     view = _styles_view(page)
     keys = [view.category_combo.itemData(i)
@@ -1577,7 +1578,7 @@ def test_the_style_panel_follows_the_category(ruleset, qtbot):
 
 
 def test_the_expanded_state_survives_a_category_change(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": _learnable_char()})
+    page = CharmsPage(ruleset, EditorContext(_learnable_char()))
     qtbot.addWidget(page)
     view = _styles_view(page)
     keys = [view.category_combo.itemData(i)
@@ -1594,7 +1595,7 @@ def test_the_expanded_state_survives_a_category_change(ruleset, qtbot):
 
 def test_a_charm_tree_tab_has_no_style_panel(ruleset, qtbot):
     """The Charms tab's categories are Abilities, never styles."""
-    page = CharmsPage(ruleset, {"char": _learnable_char()})
+    page = CharmsPage(ruleset, EditorContext(_learnable_char()))
     qtbot.addWidget(page)
     view = page._tree_views["abilities"]
     assert view.style_head.isHidden()
@@ -1621,7 +1622,7 @@ def _sub_buttons(page):
 
 def test_a_charm_without_submodules_shows_no_panel(ruleset, qtbot):
     char = _learnable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = _first_available(ruleset, char)[0]
     page._update_action()
@@ -1630,7 +1631,7 @@ def test_a_charm_without_submodules_shows_no_panel(ruleset, qtbot):
 
 def test_the_panel_lists_every_submodule_of_the_selected_charm(ruleset, qtbot):
     char = _alch()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = GAS
     page._update_action()
@@ -1643,7 +1644,7 @@ def test_the_panel_lists_every_submodule_of_the_selected_charm(ruleset, qtbot):
 def test_adding_a_submodule_at_chargen_appends_it(ruleset, qtbot):
     char = _alch()
     char.charms = [GAS]
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = GAS
     page._update_action()
@@ -1660,7 +1661,7 @@ def test_a_blocked_submodule_is_disabled_with_its_reason(ruleset, qtbot):
     char = _alch()
     char.charms = [GAS]
     assert char.essence_rating < 3
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = GAS
     page._update_action()
@@ -1681,7 +1682,7 @@ def test_the_engine_refuses_a_blocked_submodule_even_unasked(ruleset, qtbot):
 
 def test_the_panel_clears_when_the_selection_moves_on(ruleset, qtbot):
     char = _alch()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = GAS
     page._update_action()
@@ -1696,7 +1697,7 @@ def test_a_submodule_purchase_moves_the_shell_readout(ruleset, qtbot):
     char = _alch()
     char.charms = [GAS]
     beats = []
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None,
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None,
                       on_change=lambda: beats.append(1))
     qtbot.addWidget(page)
     page._selected_node = GAS
@@ -1718,7 +1719,7 @@ def _db(**kw):
 
 def test_a_dragon_blooded_is_told_which_chargen_path_they_are_on(ruleset, qtbot):
     char = _db()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     b = ruleset.budgets_for("Dragon-Blooded", char.origin, char.upbringing)
     text = page.readout.text()
@@ -1736,7 +1737,7 @@ def test_an_immaculate_charm_switches_the_path_line(ruleset, qtbot):
     assert cid is not None, "no Dragon-Blooded Immaculate Charm to test with"
     char = _db()
     char.charms = [cid]
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     b = ruleset.budgets_for("Dragon-Blooded", char.origin, char.upbringing)
     text = page.readout.text()
@@ -1746,7 +1747,7 @@ def test_an_immaculate_charm_switches_the_path_line(ruleset, qtbot):
 
 
 def test_no_other_splat_gets_a_path_line(ruleset, qtbot):
-    page = CharmsPage(ruleset, {"char": _learnable_char()})
+    page = CharmsPage(ruleset, EditorContext(_learnable_char()))
     qtbot.addWidget(page)
     assert page._immaculate_path_line() == ""
     assert "path" not in page.readout.text()
@@ -1756,7 +1757,7 @@ def test_the_path_line_is_chargen_only(ruleset, qtbot):
     """Post-lock the budget that matters is XP; the chargen path is settled."""
     char = _db()
     char.chargen_locked = True
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     assert "path" not in page.readout.text()
 
@@ -1795,7 +1796,7 @@ def test_the_pick_that_flips_the_immaculate_path_quotes_its_real_price(ruleset, 
                 and validate.meets_charm_requirements(ruleset, char, c)):
             char.charms.append(c.id)
 
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     cand = immaculate[0]
     assert not validate.immaculate_martial_artist(ruleset, char)
@@ -1811,7 +1812,7 @@ def test_an_ordinary_pick_still_quotes_its_price(ruleset, qtbot):
     """The negative control: the fix must not disturb the common case, where the
     candidate does not move the pool size at all."""
     char = _learnable_char()
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     avail = _first_available(ruleset, char)
     for cid in avail[:8]:                     # spend past the free pool
@@ -1843,7 +1844,7 @@ def _locked_with_two_charms(ruleset):
 def test_the_last_purchase_can_be_removed(ruleset, qtbot):
     char, _first, second = _locked_with_two_charms(ruleset)
     spent = advancement.xp_spent(char)
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = second
     page._update_action()
@@ -1859,7 +1860,7 @@ def test_the_last_purchase_can_be_removed(ruleset, qtbot):
 
 def test_an_earlier_purchase_is_disabled_with_the_reason(ruleset, qtbot):
     char, first, _second = _locked_with_two_charms(ruleset)
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = first
     page._update_action()
@@ -1870,7 +1871,7 @@ def test_an_earlier_purchase_is_disabled_with_the_reason(ruleset, qtbot):
 def test_removing_the_last_one_promotes_the_one_before_it(ruleset, qtbot):
     """LIFO: undo the top row and the next becomes removable in turn."""
     char, first, second = _locked_with_two_charms(ruleset)
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._toggle_charm(second)
     page._selected_node = first
@@ -1882,7 +1883,7 @@ def test_a_chargen_charm_is_still_removed_outright(ruleset, qtbot):
     """The negative control: pre-lock nothing about this changed."""
     char = _learnable_char()
     cid = _first_available(ruleset, char)[0]
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._toggle_charm(cid)
     assert cid in char.charms
@@ -1897,7 +1898,7 @@ def test_a_charm_bought_before_a_trait_raise_is_not_removable(ruleset, qtbot):
     LIFO means and what the tooltip has to say."""
     char, _first, second = _locked_with_two_charms(ruleset)
     advancement.raise_ability(ruleset, char, AbilityName.MELEE)
-    page = CharmsPage(ruleset, {"char": char}, notify=lambda *a, **k: None)
+    page = CharmsPage(ruleset, EditorContext(char), notify=lambda *a, **k: None)
     qtbot.addWidget(page)
     page._selected_node = second
     page._update_action()

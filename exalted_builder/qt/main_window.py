@@ -25,10 +25,10 @@ from PySide6.QtWidgets import (
 )
 
 import exalted_builder
-from exalted_builder import custom_content, persistence, rules_db
+from exalted_builder.editor_context import EditorContext
+from exalted_builder import persistence, rules_db
 from exalted_builder.engine import advancement, elder, lifecycle, validate
-from exalted_builder.models.character import Character, new_character_id
-from exalted_builder.models.party import Party
+from exalted_builder.models.character import Character
 from exalted_builder.models.rules import RuleSet
 from exalted_builder.ui import pdf, theme
 from exalted_builder.ui import view as viewmod
@@ -64,13 +64,8 @@ _RAIL_TO_OLD = {v: k for k, v in _OLD_TO_RAIL.items()}
 _DATA_DIR = Path(exalted_builder.__file__).parent / "data"
 
 
-def make_context(character: Character, save_path: Path) -> dict:
-    """The shared context of the app. It holds the character that the user edits, the save
-    path, and the party slot. It agrees with `ui/builder.make_context`. ⚠ The native shell
-    must not import the NiceGUI module to get this context."""
-    return {"char": character, "path": Path(save_path), "dir": Path(save_path).parent,
-            "party": Party(id="party.new"), "party_path": None, "member": None,
-            "adversary_catalog": {}}
+def make_context(character: Character, save_path: Path) -> EditorContext:
+    return EditorContext(character, Path(save_path))
 
 
 class MainWindow(QMainWindow):
@@ -78,11 +73,10 @@ class MainWindow(QMainWindow):
     bottom status strip over the shared character context."""
 
     def __init__(self, ruleset: RuleSet, character: Character, save_path: Path,
-                 *, ctx: dict | None = None, parent=None):
+                 *, ctx: EditorContext | None = None, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx if ctx is not None else make_context(character, save_path)
-        self._saved_character = self._ctx["char"].model_dump_json()
         self._state = {"tab": "Identity"}
         # ⚠ This is a CALCULATOR field, not a character trait. `Character.age` does not
         # exist, and age gates nothing (human's ruling). The window holds this value. Thus
@@ -111,7 +105,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(text, 8000)
 
     def _pal(self):
-        return theme.palette(self._ctx["char"].exalt_type)
+        return theme.palette(self._ctx.character.exalt_type)
 
     def _apply_chrome(self) -> None:
         pal = self._pal()
@@ -241,7 +235,7 @@ class MainWindow(QMainWindow):
         webapp, where Combos is a top-level tab. `CharmsPage` reads `has_combos_tab` and
         adds or removes its own page.
         """
-        char = self._ctx["char"]
+        char = self._ctx.character
         locked = char.chargen_locked
         combos = viewmod.has_combos_tab(self._ruleset, char)
         vis = set(viewmod.visible_tabs(locked, combos=combos))
@@ -254,9 +248,9 @@ class MainWindow(QMainWindow):
     def _sync_tabs(self) -> None:
         """Show the rail tabs for the stage of this character. Play appears at the lock. If
         the current tab is no longer visible, move to its replacement."""
-        combos = viewmod.has_combos_tab(self._ruleset, self._ctx["char"])
+        combos = viewmod.has_combos_tab(self._ruleset, self._ctx.character)
         visible = self._visible_rail_tabs()
-        locked = self._ctx["char"].chargen_locked
+        locked = self._ctx.character.chargen_locked
         self._lock_action.setVisible(not locked)
         self._unlock_action.setVisible(locked)
         self._syncing = True
@@ -267,7 +261,7 @@ class MainWindow(QMainWindow):
         # ⚠ `resolve_tab` can return "Combos", which is not a rail tab. The
         # `target not in _RAIL_TABS` fallback below catches that. It is necessary.
         old = _RAIL_TO_OLD.get(self._state["tab"], self._state["tab"])
-        resolved = viewmod.resolve_tab(old, self._ctx["char"].chargen_locked,
+        resolved = viewmod.resolve_tab(old, self._ctx.character.chargen_locked,
                                        combos=combos)
         target = _OLD_TO_RAIL.get(resolved, resolved)
         if target not in _RAIL_TABS:
@@ -289,7 +283,7 @@ class MainWindow(QMainWindow):
 
     def _refresh(self) -> None:
         """The readout bar's budget line + status, and the bottom status strip."""
-        ruleset, char = self._ruleset, self._ctx["char"]
+        ruleset, char = self._ruleset, self._ctx.character
         view = viewmod.build_sheet_view(ruleset, char)
         bp = next((i.message for i in view.issues if i.code == "bonus-points"), "")
         errors = [i for i in view.issues if i.severity == "error"]
@@ -331,7 +325,7 @@ class MainWindow(QMainWindow):
             # bonus-point ROWS attached, and they paint over the new build. The issues
             # then look like they overlap.
             clear_layout(root)
-            ruleset, char = self._ruleset, self._ctx["char"]
+            ruleset, char = self._ruleset, self._ctx.character
             view = viewmod.build_sheet_view(ruleset, char)
             errors = [i for i in view.issues if i.severity == "error"]
             head = QLabel("✓ Legal" if not errors else f"✗ {len(errors)} error(s)")
@@ -437,7 +431,7 @@ class MainWindow(QMainWindow):
             total = QLabel(f"{award.total} XP")
             total.setObjectName("downtime.total")
             total.setStyleSheet("font-size:16pt; font-weight:700; color:%s;"
-                                % qtheme.accent(theme.palette(self._ctx["char"].exalt_type)))
+                                % qtheme.accent(theme.palette(self._ctx.character.exalt_type)))
             preview_box.addWidget(total)
             if not award.total and years.value():
                 # The chart starts at 100 years, and the program does not add rows below
@@ -467,7 +461,7 @@ class MainWindow(QMainWindow):
             award = elder.downtime_award(age.value(), years.value())
             state["age"] = award.to_age
             state["years"] = years.value()
-            advancement.add_xp(self._ctx["char"], award.total)
+            advancement.add_xp(self._ctx.character, award.total)
             dialog.accept()
             self._notify(f"Granted {award.total} XP — age is now {award.to_age} "
                          f"(for the next award).")
@@ -487,7 +481,7 @@ class MainWindow(QMainWindow):
 
     def _xp_section(self, root, rebuild) -> None:
         """The post-lock Experience card + ledger inside the popover."""
-        char = self._ctx["char"]
+        char = self._ctx.character
         pal = theme.palette(char.exalt_type)
         head = QLabel("Experience")
         head.setStyleSheet("font-weight:700; color:%s;" % qtheme.accent(pal))
@@ -541,12 +535,12 @@ class MainWindow(QMainWindow):
             root.addLayout(row)
 
     def _do_add_xp(self, amount: int) -> None:
-        advancement.add_xp(self._ctx["char"], amount)
+        advancement.add_xp(self._ctx.character, amount)
         self._refresh()
 
     def _do_undo(self) -> None:
         try:
-            advancement.undo_last(self._ruleset, self._ctx["char"])
+            advancement.undo_last(self._ruleset, self._ctx.character)
         except advancement.AdvancementError as ex:
             self._notify(str(ex), "warning")
             return
@@ -557,37 +551,25 @@ class MainWindow(QMainWindow):
     def _can_replace_character(self) -> bool:
         # A member stays in the party when the editor switches targets. Its
         # changes are covered by the party prompt, including on application exit.
-        char = self._ctx["char"]
-        if any(m.character is char for m in self._ctx["party"].members):
+        char = self._ctx.character
+        if any(m.character is char for m in self._ctx.party.members):
             return True
-        if char.model_dump_json() == self._saved_character:
+        if not self._ctx.character_dirty:
             return True
         return unsaved.confirm_replace(self, char.name or "the unnamed character", self._save)
 
     def _apply_loaded(self, loaded: Character, path: Path | None, source_label: str) -> None:
-        imported = custom_content.absorb_definitions(loaded)
+        imported = self._ctx.import_homebrew(loaded, self._ruleset)
         if imported:
-            rules_db.reload_custom_layer(self._ruleset)
             self._notify(f"Imported {len(imported)} homebrew definition(s) from this save", "info")
-        self._ctx["char"] = loaded
-        self._saved_character = loaded.model_dump_json()
-        # ⚠ The loaded character is not the party member that this window pointed at. Clear
-        # the pointer. If it stays, a later save goes to a member that the user never
-        # edited.
-        self._ctx["member"] = None
-        if path is not None:
-            self._ctx["path"] = path
-            self._ctx["dir"] = path.resolve().parent
-        else:
-            self._ctx["dir"] = persistence.default_save_dir()
-            self._ctx["path"] = self._ctx["dir"] / persistence.suggested_filename(loaded)
+        self._ctx.replace_character(loaded, path)
         self._notify(f"Loaded {loaded.name or source_label}", "info")
         self._state["tab"] = "Sheet"
         self._apply_chrome()
         self._sync_tabs()
 
     def _open_load(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Load a character", str(self._ctx["dir"]),
+        path, _ = QFileDialog.getOpenFileName(self, "Load a character", str(self._ctx.directory),
                                               "Character files (*.json);;All files (*)")
         if not path or not self._can_replace_character():
             return
@@ -599,31 +581,25 @@ class MainWindow(QMainWindow):
         self._apply_loaded(loaded, Path(path), Path(path).stem)
 
     def _save(self) -> bool:
-        default = persistence.suggested_filename(self._ctx["char"])
+        default = persistence.suggested_filename(self._ctx.character)
         path, _ = QFileDialog.getSaveFileName(self, "Save character",
-                                              str(self._ctx["dir"] / default),
+                                              str(self._ctx.directory / default),
                                               "Character files (*.json)")
         if not path:
             return False
         try:
-            persistence.save_character(self._ctx["char"], path)
+            self._ctx.save_character_as(Path(path))
         except Exception as ex:               # noqa: BLE001 - surface write errors
             self._notify(f"Save failed: {ex}", "warning")
             return False
-        self._ctx["path"], self._ctx["dir"] = Path(path), Path(path).parent
         self._notify(f"Saved to {path}", "info")
 
-        self._saved_character = self._ctx["char"].model_dump_json()
         return True
 
     def _confirm_new(self) -> None:
         if not self._can_replace_character():
             return
-        self._ctx["char"] = Character(id=new_character_id())
-        self._saved_character = self._ctx["char"].model_dump_json()
-        self._ctx["member"] = None            # this window no longer edits a party member
-        self._ctx["dir"] = persistence.default_save_dir()
-        self._ctx["path"] = self._ctx["dir"] / persistence.suggested_filename(self._ctx["char"])
+        self._ctx.new_character()
         self._notify("Started a new character", "info")
         self._state["tab"] = "Identity"
         self._apply_chrome()
@@ -632,7 +608,7 @@ class MainWindow(QMainWindow):
     # ---- lock / unlock --------------------------------------------------- #
 
     def _finish(self) -> None:
-        char = self._ctx["char"]
+        char = self._ctx.character
         errors = [i for i in validate.validate_chargen(self._ruleset, char)
                   if i.severity == "error"]
         lifecycle.lock_chargen(char, self._ruleset)
@@ -645,14 +621,14 @@ class MainWindow(QMainWindow):
         self._sync_tabs()
 
     def _unlock(self) -> None:
-        if not self._ctx["char"].chargen_locked:
+        if not self._ctx.character.chargen_locked:
             self._notify("Chargen is not locked.", "info")
             return
-        warning = viewmod.unlock_warning(self._ctx["char"])
+        warning = viewmod.unlock_warning(self._ctx.character)
         if warning and QMessageBox.question(self, "Unlock a character that has spent XP?",
                                             warning) != QMessageBox.StandardButton.Yes:
             return
-        lifecycle.unlock_chargen(self._ctx["char"])
+        lifecycle.unlock_chargen(self._ctx.character)
         self._notify("Chargen unlocked — editable again.", "info")
         self._state["tab"] = "Identity"
         self._apply_chrome()
@@ -663,7 +639,7 @@ class MainWindow(QMainWindow):
     def _export_pdf(self) -> None:
         """Print with the reportlab path in `ui/pdf.py`. The Print button of the webapp
         uses the same path."""
-        view = viewmod.build_sheet_view(self._ruleset, self._ctx["char"])
+        view = viewmod.build_sheet_view(self._ruleset, self._ctx.character)
         default = pdf.suggested_filename(view)
         # The paper size is a choice for each export (human's ruling). Ask for it here, as
         # the export dialog of the webapp does.
@@ -683,7 +659,7 @@ class MainWindow(QMainWindow):
 
         def _do() -> None:
             path, _ = QFileDialog.getSaveFileName(dialog, "Export character sheet",
-                                                  str(self._ctx["dir"] / default), "PDF (*.pdf)")
+                                                  str(self._ctx.directory / default), "PDF (*.pdf)")
             if not path:
                 return
             try:
@@ -717,12 +693,12 @@ class MainWindow(QMainWindow):
             # The template catalogue is not rules data. It takes no part in prerequisite
             # resolution or in link checking. Thus it goes in the context, and this code
             # loads it on the first use. `ui/builder.py` loads it in the same way.
-            if not self._ctx.get("adversary_catalog"):
-                self._ctx["adversary_catalog"] = rules_db.load_adversary_catalog(_DATA_DIR)
+            if not self._ctx.adversary_catalog:
+                self._ctx.adversary_catalog = rules_db.load_adversary_catalog(_DATA_DIR)
             self._party_window = PartyWindow(
                 self._ruleset, self._ctx,
                 on_open_member=self._open_member,
-                on_close_member=lambda: self._ctx.update(member=None),
+                on_close_member=self._ctx.close_member,
                 parent=None)
         return self._party_window
 
@@ -737,24 +713,19 @@ class MainWindow(QMainWindow):
         """Point THIS window at party member `index`. There is one builder, and it changes
         its target. There is no window for each member (human's ruling).
 
-        ⚠ Take the member by REFERENCE. Never take a copy. `ctx["char"]` becomes the object
+        ⚠ Take the member by REFERENCE. Never take a copy. `ctx.character` becomes the object
         of the party. Thus each edit here appears on the card, and no code synchronises
-        them. `ctx["member"]` records the member. Thus a later save goes to that member.
+        them. `ctx.member_index` records the member. Thus a later save goes to that member.
         """
         if not self._can_replace_character():
             return
-        member = self._ctx["party"].members[index]
-        self._saved_character = member.character.model_dump_json()
-        self._ctx["char"] = member.character
-        self._ctx["member"] = index
-        self._ctx["path"] = self._ctx["dir"] / persistence.suggested_filename(
-            member.character)
+        self._ctx.open_member(index)
         self._apply_chrome()
         self._sync_tabs()
         self.show()
         self.raise_()
         self.activateWindow()
-        self._notify(f"The builder is now editing {member.character.name or 'this member'}")
+        self._notify(f"The builder is now editing {self._ctx.character.name or 'this member'}")
 
     def _refresh_party(self) -> None:
         """Draw the party window again after the builder changes a character that the

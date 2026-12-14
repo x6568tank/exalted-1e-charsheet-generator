@@ -11,7 +11,6 @@ See `docs/plans/hosting-state-model.md` section 3.5.
 from __future__ import annotations
 
 from collections.abc import Callable
-import hashlib
 from pathlib import Path
 
 from nicegui import ui
@@ -55,14 +54,20 @@ def save_to_path(save_path: Path | str, *, notify: bool = True,
     return save_fn
 
 
-def character_digest(character: Character) -> str:
-    """Return a digest of the bytes that a save of `character` writes.
+def download_copy(document: persistence.Document, filename: str, *, custom_dir: Path | None) -> bool:
+    """Return whether the browser download started, so a failed save can be retried."""
+    try:
+        data = persistence.export_json(document, custom_dir=custom_dir)
+        ui.download.content(data.encode("utf-8"), filename)
+    except Exception as ex:
+        ui.notify(f"Download failed: {ex}", type="negative")
+        return False
+    ui.notify(f"Downloading {filename}", type="positive")
+    return True
 
-    ⚠ The digest sees the serialized fields only. A tracker that is kept beside
-    the Character, and not on it, does not change the digest and thus does not
-    start an auto-save.
-    """
-    return hashlib.sha256(character.model_dump_json().encode("utf-8")).hexdigest()
+
+def character_digest(character: Character) -> str:
+    return persistence.document_digest(character)
 
 
 class AutoSave:
@@ -125,6 +130,6 @@ class AutoSave:
                 self._on_error(str(ex))
             self._failing = True
             return False
-        self._digest = digest
-        self._failing = False
+        # A successful save may have refreshed the carried definitions.
+        self.reset(character)
         return True

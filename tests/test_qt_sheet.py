@@ -13,6 +13,7 @@ import pytest
 # turn into a COLLECTION ERROR — that kills the whole run, not just these tests.
 pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed")
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.models.character import Character
 from exalted_builder.qt.sheet import (SheetPage, build_document, print_colors,
                                       print_pdf, screen_colors, sheet_html)
@@ -68,7 +69,7 @@ def test_the_screen_sheet_lightens_the_splat_accent(ruleset):
 
 def test_sheet_page_reloads_from_context(qtbot, ruleset):
     char = Character(id="char.new", name="First")
-    page = SheetPage(ruleset, {"char": char})
+    page = SheetPage(ruleset, EditorContext(char))
     qtbot.addWidget(page)
     first = page.view.toPlainText()
     assert "First" in first

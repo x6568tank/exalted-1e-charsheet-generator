@@ -28,6 +28,7 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPushButton,
                                QSpinBox)
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import derive, dice, lifecycle
 from exalted_builder.models.character import (Armor, Character, Damage, OxBodyPurchase,
                                               PlayState, Weapon)
@@ -42,7 +43,7 @@ def make_page(ruleset, qtbot):
     pytest-qt's `qtbot` is what constructs the QApplication and owns widget cleanup."""
     def build(character, notes=None):
         sink = notes if notes is not None else []
-        page = PlayPage(ruleset, {"char": character},
+        page = PlayPage(ruleset, EditorContext(character),
                         notify=lambda text, kind="info": sink.append((kind, text)))
         qtbot.addWidget(page)
         return page

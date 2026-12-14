@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QComboBox, QLabel, QLineEdit, QPushButton,
                                QSpinBox)
 
 import exalted_builder
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import persistence
 from exalted_builder.engine import advancement, lifecycle, validate
 from exalted_builder.models.character import (BackgroundEntry, Character,
@@ -45,7 +46,7 @@ PRODIGY = "mf.prodigy"              # tier menu leading with a tier Solars may n
 
 def _page(ruleset, character, notes=None):
     sink = notes if notes is not None else []
-    return AdvantagesPage(ruleset, {"char": character},
+    return AdvantagesPage(ruleset, EditorContext(character),
                           notify=lambda text, kind="info": sink.append((kind, text)))
 
 
@@ -611,7 +612,7 @@ def test_a_variable_cost_entry_opens_at_one_point_not_zero(qtbot, ruleset):
     side = next(w for w in dialog.extras_box.findChildren(QComboBox)
                 if w.findData("flaw") >= 0)
     side.setCurrentIndex(side.findData("flaw"))
-    _points, xp = page._mf_price(ruleset.merits_flaws[MUTATION], page._gain)
+    _points, xp = page._merits.price(ruleset.merits_flaws[MUTATION], page._gain)
     assert xp > 0 and str(xp) in dialog.choose_btn.text()
 
 

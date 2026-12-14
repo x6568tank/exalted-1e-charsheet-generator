@@ -25,7 +25,7 @@ from pathlib import Path
 
 from nicegui import ui
 
-from .. import persistence, rules_db
+from ..editor_context import load_with_rules
 # `merits` is imported for its LIMIT_MAX constant only. Reading a constant is not
 # branching on a Merit id, which is what decision 0011 forbids.
 from ..engine import derive, dice, merits, play as engineplay
@@ -700,10 +700,8 @@ def _panel(title: str, pal: theme.Palette):
 
 
 def load(character_path: Path | str | None = None) -> tuple[RuleSet, Character, Path]:
-    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
     path = Path(character_path) if character_path else _EXAMPLE
-    character = persistence.load_character(path)
-    return ruleset, character, path
+    return load_with_rules(path, _DATA_DIR)
 
 
 def main() -> None:

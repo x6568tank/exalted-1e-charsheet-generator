@@ -23,6 +23,7 @@ from pathlib import Path
 
 from nicegui import ui
 
+from ..editor_context import EditorContext
 from .. import persistence, rules_db
 from ..engine import derive, dice
 from ..models.character import Character, Damage, PlayState, new_character_id
@@ -32,7 +33,7 @@ from ..server.config import storage_secret
 from . import adversaries as adversaries_mod
 from . import app as sheet_app
 from . import builder as builder_mod
-from . import pdf
+from . import pdf, saving
 from . import play as play_mod
 from . import theme
 from . import view as viewmod
@@ -186,10 +187,10 @@ def party_palette(party: Party) -> theme.Palette:
     return theme.palette(splats.pop() if len(splats) == 1 else None)
 
 
-def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
+def build_gm(ruleset: RuleSet, ctx: EditorContext, *, with_header: bool = True,
              builder_path: str = "/") -> None:
     """Render the party page over the shared app context (see builder.make_context).
-    `ctx["party"]` is the roster; `ctx["party_path"]` is where it last saved.
+    `ctx.party` is the roster; `ctx.party_path` is where it last saved.
 
     `builder_path` is the route of the builder. The two ways back to the builder
     go there.
@@ -198,7 +199,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
     replaces it (docs/plans/vtt.md 9.3a)."""
 
     def party() -> Party:
-        return ctx["party"]
+        return ctx.party
 
     # ⚠ Outside `body`, like the Play tab's roller state: the page is rebuilt on
     # every roster change and a batch mid-setup — typed counts, a half-written
@@ -244,9 +245,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
         dialog.open()
 
     def new_party(dialog) -> None:
-        ctx["party"] = Party(id="party.new")
-        ctx["party_path"] = None
-        builder_mod.close_member(ctx)
+        ctx.replace_party(Party(id="party.new"))
         dialog.close()
         body.refresh()
         ui.notify("Started a new party", type="positive")
@@ -273,17 +272,16 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
             _open_browser_party_save(default_name)
             return
         chosen = await win.create_file_dialog(
-            builder_mod._dialog_type("save"), directory=str(ctx["dir"]),
+            builder_mod._dialog_type("save"), directory=str(ctx.directory),
             save_filename=default_name)
         if not chosen:                                  # cancelled
             return
         target = Path(chosen if isinstance(chosen, str) else chosen[0])
         try:
-            persistence.save_party(party(), target, custom_dir=ctx["custom_dir"])
+            ctx.save_party_as(target)
         except Exception as ex:                         # noqa: BLE001 - surface write errors
             ui.notify(f"Save failed: {ex}", type="negative")
             return
-        ctx["party_path"] = target
         ui.notify(f"Saved party to {target}", type="positive")
 
     def _open_browser_party_save(default_name: str) -> None:
@@ -299,10 +297,10 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
 
     def _party_download(name: str, dialog) -> None:
         filename = persistence.normalize_party_filename(name, party())
-        ui.download.content(persistence.party_to_json(party()).encode("utf-8"), filename)
-        ui.notify(f"Downloading {filename}", type="positive")
+        if not saving.download_copy(party(), filename, custom_dir=ctx.custom_dir):
+            return
         # Here the download IS the save, thus it sets the destination.
-        ctx["party_path"] = ctx["dir"] / filename
+        ctx.party_path = ctx.directory / filename
         dialog.close()
 
     # ---- print / PDF export ----------------------------------------------- #
@@ -355,7 +353,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
             ui.notify(f"Downloading {filename}", type="positive")
             return
         chosen = await win.create_file_dialog(
-            builder_mod._dialog_type("save"), directory=str(ctx["dir"]),
+            builder_mod._dialog_type("save"), directory=str(ctx.directory),
             save_filename=filename)
         if not chosen:                                  # cancelled
             return
@@ -368,16 +366,15 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
         ui.notify(f"Sheets written to {target}", type="positive")
 
     def _apply_loaded_party(loaded: Party, path: Path | None) -> None:
-        ctx["party"] = loaded
-        ctx["party_path"] = path
-        builder_mod.close_member(ctx)
+        ctx.replace_party(loaded, path)
         body.refresh()
         ui.notify(f"Loaded party {loaded.name or '(unnamed)'} "
                   f"({len(loaded.members)} character(s))", type="positive")
 
     def do_load_party(path_str: str, dialog) -> None:
         try:
-            loaded = persistence.load_party(path_str, custom_dir=ctx["custom_dir"])
+            loaded = persistence.load_party(path_str, absorb_custom=False, custom_dir=ctx.custom_dir)
+            ctx.import_homebrew(loaded, ruleset)
         except Exception as ex:                         # noqa: BLE001 - surface any load error
             ui.notify(f"Load failed: {ex}", type="negative")
             return
@@ -388,6 +385,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
         # NiceGUI 3.x: the event carries a FileUpload at e.file, read asynchronously.
         try:
             loaded = persistence.party_from_json(await e.file.text())
+            ctx.import_homebrew(loaded, ruleset)
         except Exception as ex:                         # noqa: BLE001 - surface parse errors
             ui.notify(f"Load failed: {ex}", type="negative")
             return
@@ -400,7 +398,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
             _open_browser_party_load()
             return
         chosen = await win.create_file_dialog(
-            builder_mod._dialog_type("open"), directory=str(ctx["dir"]), allow_multiple=False,
+            builder_mod._dialog_type("open"), directory=str(ctx.directory), allow_multiple=False,
             file_types=("Party files (*.json)", "All files (*.*)"))
         if not chosen:                                  # cancelled
             return
@@ -416,7 +414,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
             # SERVER. This page is not on the server.
             ui.label("…or load by path:").classes("text-xs text-gray-600 mt-2")
             path_input = ui.input("Path to .party.json",
-                                  value=str(ctx["party_path"] or "")) \
+                                  value=str(ctx.party_path or "")) \
                 .classes("w-96").mark("load-by-path")
             with ui.row():
                 ui.button("Cancel", on_click=dialog.close).props("flat")
@@ -427,7 +425,8 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
     # ---- adding a character to the party ---------------------------------- #
     def do_add_from_path(path_str: str, dialog) -> None:
         try:
-            loaded = persistence.load_character(path_str, custom_dir=ctx["custom_dir"])
+            loaded = persistence.load_character(path_str, absorb_custom=False, custom_dir=ctx.custom_dir)
+            ctx.import_homebrew(loaded, ruleset)
         except Exception as ex:                         # noqa: BLE001 - surface any load error
             ui.notify(f"Load failed: {ex}", type="negative")
             return
@@ -437,6 +436,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
     async def _on_character_upload(e, dialog) -> None:
         try:
             loaded = persistence.character_from_json(await e.file.text())
+            ctx.import_homebrew(loaded, ruleset)
         except Exception as ex:                         # noqa: BLE001 - surface parse errors
             ui.notify(f"Load failed: {ex}", type="negative")
             return
@@ -453,7 +453,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
         other roster entry, so continuing to edit it in the builder keeps the card
         in step (see builder.open_member)."""
         dialog.close()
-        add_character(ctx["char"])
+        add_character(ctx.character)
         builder_mod.open_member(ctx, len(party().members) - 1)
 
     async def browse_for_character(dialog) -> None:
@@ -461,7 +461,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
         if win is None:
             return
         chosen = await win.create_file_dialog(
-            builder_mod._dialog_type("open"), directory=str(ctx["dir"]), allow_multiple=False,
+            builder_mod._dialog_type("open"), directory=str(ctx.directory), allow_multiple=False,
             file_types=("Character files (*.json)", "All files (*.*)"))
         if not chosen:                                      # cancelled
             return
@@ -473,7 +473,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
         when native: that makes the other two sources — the character open in the
         builder, and a blank one — unreachable there."""
         native = builder_mod._native_window() is not None
-        open_char = ctx["char"]
+        open_char = ctx.character
         with ui.dialog() as dialog, ui.card().classes("gap-2"):
             ui.label("Add a character to the party").classes("text-lg font-bold")
             ui.label("Stored in the party bundle — the character's own file is untouched."
@@ -701,7 +701,7 @@ def build_gm(ruleset: RuleSet, ctx: dict, *, with_header: bool = True,
 
             # The opposition, below the party they are fighting. Same page on
             # purpose: a GM tracking a fight is tracking both sides of it.
-            adversaries_mod.build_roster(ruleset, ctx.get("adversary_catalog", {}),
+            adversaries_mod.build_roster(ruleset, ctx.adversary_catalog,
                                          party, pal, body.refresh)
 
             # BELOW both rosters, because it rolls for both: a batch lists party
@@ -734,13 +734,12 @@ def main() -> None:
     parser.add_argument("--show", action="store_true")
     args = parser.parse_args()
 
-    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
     character = Character(id=new_character_id())
     path = persistence.default_save_dir() / persistence.suggested_filename(character)
     ctx = builder_mod.make_context(character, path)
     if args.party:
-        ctx["party"] = persistence.load_party(args.party)
-        ctx["party_path"] = Path(args.party)
+        ctx.replace_party(persistence.load_party(args.party), Path(args.party))
+    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
 
     # Register both routes, so "Open in builder" works from a standalone party run.
     builder_mod.register_pages(ruleset, ctx)

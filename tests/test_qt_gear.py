@@ -26,6 +26,7 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 
 from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QPushButton, QSpinBox
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import artifacts as artifactsmod, gear_actions, lifecycle
 from exalted_builder.models.character import (Armor, ArtifactEntry, BackgroundEntry,
                                               Character, GearEntry, Weapon)
@@ -36,7 +37,7 @@ from exalted_builder.qt.gear import GearPage
 
 def _page(ruleset, character, notes=None):
     sink = notes if notes is not None else []
-    return GearPage(ruleset, {"char": character},
+    return GearPage(ruleset, EditorContext(character),
                     notify=lambda text, kind="info": sink.append((kind, text)))
 
 

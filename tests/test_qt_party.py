@@ -23,6 +23,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QLabel, QMessageBox, QPlainTextEdit, QPushButton,
                                QSpinBox)
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.models.character import Character, Damage, PlayState
 from exalted_builder.models.party import Party, PartyMember
 from exalted_builder.qt.party import (PartyWindow, ReferencePage,
@@ -36,10 +37,7 @@ def make_window(ruleset, qtbot):
     """A PartyWindow over a fresh context, plus the calls it made back to the builder."""
     def build(party=None, character=None):
         calls = {"opened": [], "closed": 0}
-        ctx = {"char": character if character is not None else _solar(),
-               "party": party if party is not None else Party(id="p.test"),
-               "party_path": None, "member": None, "dir": None,
-               "adversary_catalog": {}}
+        ctx = EditorContext(character or _solar(), party=party or Party(id="p.test"))
         window = PartyWindow(ruleset, ctx,
                              on_open_member=lambda i: calls["opened"].append(i),
                              on_close_member=lambda: calls.update(
@@ -175,10 +173,10 @@ def test_adding_a_character_holds_it_by_reference(make_window):
     character = _solar()
     window, ctx, _calls = make_window()
     window.add_character(character)
-    assert ctx["party"].members[0].character is character
+    assert ctx.party.members[0].character is character
     character.name = "Renamed"
     window.party_page.reload()
-    assert ctx["party"].members[0].character.name == "Renamed"
+    assert ctx.party.members[0].character.name == "Renamed"
 
 
 def test_the_builder_button_asks_the_builder_to_retarget(make_window):
@@ -217,7 +215,7 @@ def test_loading_a_party_swaps_the_bundle_and_drops_the_pointer(make_window):
     loaded = _party(_solar("Ash"), _solar("Jade"))
     loaded.name = "The Circle"
     window.apply_party(loaded, None)
-    assert ctx["party"] is loaded
+    assert ctx.party is loaded
     assert calls["closed"] == 1
     assert window.name_edit.text() == "The Circle"
     assert _named(window.party_page, "party.1.notes", QPlainTextEdit) is not None
@@ -226,7 +224,7 @@ def test_loading_a_party_swaps_the_bundle_and_drops_the_pointer(make_window):
 def test_a_new_party_leaves_no_members_and_no_adversaries(make_window):
     window, ctx, _calls = make_window(_party(_solar()))
     window.apply_party(Party(id="party.new"), None)
-    assert ctx["party"].members == [] and ctx["party"].adversaries == []
+    assert ctx.party.members == [] and ctx.party.adversaries == []
 
 
 def test_exporting_an_empty_party_offers_no_dialog(make_window):
@@ -311,7 +309,7 @@ def test_the_add_dialog_offers_the_character_open_in_the_builder(make_window):
     window, ctx, _calls = make_window(character=character)
     dialog = window.build_add_character_dialog()
     _named(dialog, "party.addOpen").click()
-    assert ctx["party"].members[0].character is character
+    assert ctx.party.members[0].character is character
 
 
 def test_the_add_dialog_drops_the_open_character_once_it_is_in_the_party(make_window):
@@ -326,7 +324,7 @@ def test_the_add_dialog_drops_the_open_character_once_it_is_in_the_party(make_wi
 def test_the_add_dialog_can_add_a_blank_character(make_window):
     window, ctx, _calls = make_window()
     _named(window.build_add_character_dialog(), "party.addBlank").click()
-    assert len(ctx["party"].members) == 1
+    assert len(ctx.party.members) == 1
 
 
 # --------------------------------------------------------------------------- #

@@ -300,7 +300,7 @@ def page_inplay_combos():
 # into the next test's assertions.
 def _gm_ctx(*members):
     ctx = builder.make_context(Character(id="solo", name="Solo"), Path("x.json"))
-    ctx["party"] = Party(id="p", name="Tuesday Game",
+    ctx.party = Party(id="p", name="Tuesday Game",
                          members=[PartyMember(character=c) for c in members])
     return ctx
 
@@ -368,8 +368,8 @@ ADV_TEMPLATE = Adversary(
 
 def _adv_ctx(*entries, catalog=True):
     ctx = _gm_ctx(Character(id="pc", name="Player One", caste="dawn"))
-    ctx["adversary_catalog"] = {ADV_TEMPLATE.id: ADV_TEMPLATE} if catalog else {}
-    ctx["party"].adversaries = list(entries)
+    ctx.adversary_catalog = {ADV_TEMPLATE.id: ADV_TEMPLATE} if catalog else {}
+    ctx.party.adversaries = list(entries)
     return ctx
 
 # an empty roster — the section must invite rather than render a bare grid
@@ -444,10 +444,10 @@ def page_gm_adv_nocat():
 # the REAL shipped catalogue, loaded off disk — proves the authored data renders,
 # which no hand-built fixture can.
 GM_ADV_REAL = _adv_ctx()
-GM_ADV_REAL["adversary_catalog"] = rules_db.load_adversary_catalog(
+GM_ADV_REAL.adversary_catalog = rules_db.load_adversary_catalog(
     Path("exalted_builder/data"))
-GM_ADV_REAL["party"].adversaries = [
-    adversaries_engine.instantiate(GM_ADV_REAL["adversary_catalog"][k], f"adv.r{i}")
+GM_ADV_REAL.party.adversaries = [
+    adversaries_engine.instantiate(GM_ADV_REAL.adversary_catalog[k], f"adv.r{i}")
     for i, k in enumerate(("adv.extra_weak", "adv.beast_bear", "adv.militia",
                            "adv.zephyr", "adv.elite_troops"))]
 

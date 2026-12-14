@@ -20,7 +20,7 @@ is the discriminator.
 The two tests cover two phases (the house bug):
 
 1. Two sessions on '/'.
-2. The '/gm' -> '/' navigation, which repoints `ctx["char"]` by reference and then
+2. The '/gm' -> '/' navigation, which repoints `ctx.character` by reference and then
    does a full page load. It is the phase that leaks first.
 """
 
@@ -81,7 +81,7 @@ async def test_the_gm_navigation_does_not_repoint_another_session(create_user) -
     """Phase 2. Session A opens a party member in the builder. Session B must keep
     its own character.
 
-    `gm.open_in_builder` calls `builder.open_member`, which repoints `ctx["char"]`
+    `gm.open_in_builder` calls `builder.open_member`, which repoints `ctx.character`
     at the party member by reference, and then navigates. The navigation is a full
     page load, thus session B rebuilds from `ctx` and gets the party member.
     """

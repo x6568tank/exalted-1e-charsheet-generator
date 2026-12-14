@@ -37,6 +37,7 @@ from dataclasses import dataclass
 import logging
 import random
 
+from ..editor_context import HostedContext
 from ..engine import dice, initiative as initmod
 from ..models.adversary import ALLY, ENEMY, Adversary
 from ..models.character import Character
@@ -82,7 +83,7 @@ class TableInitiative:
     """Roll initiative for the combatants of each table of `tables`."""
 
     def __init__(self, tables: TableStore, store: CharacterStore, rulesets: Rulesets,
-                 sessions: SessionRegistry, roster: TableRoster, log: TableLog) -> None:
+                 sessions: SessionRegistry[HostedContext], roster: TableRoster, log: TableLog) -> None:
         self.tables = tables
         self.store = store
         self.rulesets = rulesets
@@ -165,7 +166,7 @@ class TableInitiative:
         file and the RuleSet of the table. ⚠ `peek`, never `ctx_for`."""
         ctx = self.sessions.peek(row.id)
         if ctx is not None:
-            return ctx["char"], ctx.get("ruleset") or self.rulesets.for_table(table_id)
+            return ctx.character, ctx.ruleset or self.rulesets.for_table(table_id)
         try:
             return self.store.load(row), self.rulesets.for_table(table_id)
         except Exception:                           # noqa: BLE001 - leave it out

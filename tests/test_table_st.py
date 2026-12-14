@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import persistence
 from exalted_builder.engine import lifecycle
 from exalted_builder.models.character import Character, XpEntry
@@ -51,7 +52,7 @@ def store(tables: TableStore) -> CharacterStore:
 def sessions(store: CharacterStore) -> SessionRegistry:
     """A character registry whose context holds the loaded character, as the
     factory of `server/home.py` does."""
-    return SessionRegistry(factory=lambda key: {"char": store.load(store.row(key))})
+    return SessionRegistry(factory=lambda key: EditorContext(store.load(store.row(key))))
 
 
 def _locked(name: str) -> Character:
@@ -113,14 +114,14 @@ def test_a_grant_to_one_copy_leaves_the_others(st, tables, store, table) -> None
 
 def test_a_grant_goes_on_the_object_that_the_open_page_holds(
         st, tables, store, sessions, table) -> None:
-    """⚠ Trap section 12. The page's auto-save writes `ctx["char"]`. A grant that
+    """⚠ Trap section 12. The page's auto-save writes `ctx.character`. A grant that
     wrote only the file is lost at that save."""
     row = _copies(tables, table)["Ashes"]
-    held = sessions.ctx_for(row.id)["char"]
+    held = sessions.ctx_for(row.id).character
 
     st.grant_xp(ST, table.id, 4, "", [row.id])
 
-    assert sessions.peek(row.id)["char"] is held
+    assert sessions.peek(row.id).character is held
     assert held.xp_earned == 4
     # The file too: the page can be closed, and the registry has no save on eviction.
     assert store.load(row).xp_earned == 4
@@ -239,7 +240,7 @@ def test_a_copy_that_cannot_save_is_reported_and_not_granted(
     """A full account refuses the save of its character. The other copy gets its
     grant, and the live object of the refused one keeps its old XP."""
     copies = _copies(tables, table)
-    held = sessions.ctx_for(copies["Ashes"].id)["char"]
+    held = sessions.ctx_for(copies["Ashes"].id).character
     real_save = CharacterStore.save
 
     def save(self, row, character):
@@ -260,7 +261,7 @@ def test_a_full_table_folder_grants_nothing(st, tables, store, sessions, table) 
     """The award log is written after the copies. When it cannot be written, each
     copy goes back to its old XP, the live object too."""
     row = _copies(tables, table)["Ashes"]
-    held = sessions.ctx_for(row.id)["char"]
+    held = sessions.ctx_for(row.id).character
     table_dir = tables.table_dir(table.id).resolve()
     real_guard = FolderQuota(tables.root)
 
@@ -297,7 +298,7 @@ def test_a_deleted_campaign_takes_its_awards(st, tables, table) -> None:
 def test_the_storyteller_unlocks_the_object_that_the_open_page_holds(
         st, tables, store, sessions, table) -> None:
     row = _copies(tables, table)["Ashes"]
-    held = sessions.ctx_for(row.id)["char"]
+    held = sessions.ctx_for(row.id).character
 
     st.unlock(ST, table.id, row.id)
 

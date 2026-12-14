@@ -21,6 +21,7 @@ import random
 
 import pytest
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import rules_db
 from exalted_builder.engine import lifecycle
 from exalted_builder.models.adversary import ALLY, ENEMY, Adversary
@@ -65,7 +66,7 @@ def store(tables: TableStore) -> CharacterStore:
 
 @pytest.fixture
 def sessions(store: CharacterStore) -> SessionRegistry:
-    return SessionRegistry(factory=lambda key: {"char": store.load(store.row(key))})
+    return SessionRegistry(factory=lambda key: EditorContext(store.load(store.row(key))))
 
 
 def _locked(name: str, dex: int = 3, wits: int = 2, weapons=()) -> Character:
@@ -200,7 +201,7 @@ def test_the_rating_reads_the_live_context_of_an_open_copy(
     """A player who sets the weapon on YOU PLAY changes the live object. The roll
     must see it before the next save."""
     row = _copy(tables, store, table, "Ashes")
-    sessions.ctx_for(row.id)["char"].play = PlayState(in_hand="Knife")
+    sessions.ctx_for(row.id).character.play = PlayState(in_hand="Knife")
     (ashes,) = [c for c in init.combatants(ST, table.id) if c.name == "Ashes"]
     assert ashes.rating == 8
 

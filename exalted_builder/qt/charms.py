@@ -16,207 +16,72 @@ of groups.
 from __future__ import annotations
 
 import html
-import math
-from collections import defaultdict
 from dataclasses import replace
 
-from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFrame, QGraphicsItem, QGraphicsPathItem,
-    QGraphicsRectItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
-    QSplitter, QStyle, QTabWidget, QTextBrowser, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QSplitter,
+    QTabWidget,
+    QTextBrowser,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
-from exalted_builder.engine import (advancement, charm_actions, costs, merits,
-                                    refit, thaum_actions, validate)
+from exalted_builder.editor_context import EditorContext
+from exalted_builder.engine import (
+    advancement,
+    charm_actions,
+    costs,
+    merits,
+    refit,
+    thaum_actions,
+    validate,
+)
 from exalted_builder.engine import paths as engine_paths
 from exalted_builder.models.character import AbilityName, AnimalForm, PathRating
-from exalted_builder.qt.combos import CombosPage
-from exalted_builder.qt.editor import DotTrack
-from exalted_builder.qt.layout import clear_layout
 from exalted_builder.models.rules import Orientation
+from exalted_builder.qt.combos import CombosPage
+from exalted_builder.qt.layout import clear_layout
 from exalted_builder.ui import theme
-
-from .theme import CARD, CUSTOM, MUTED, TREE, accent as accent_light
 from exalted_builder.ui import view as viewmod
-from exalted_builder.ui.view import (CIRCLE_DISPLAY_ORDER, _cost_str, _style_label,
-                                     CharmGraph, CharmNode, augmentation_category,
-                                     build_augmentation_view,
-                                     build_charm_detail, build_charm_graph,
-                                     build_elemental_power_picker,
-                                     build_package_menu, build_sheet_view,
-                                     build_spell_picker,
-                                     build_thaum_picker, charm_on_splat_page,
-                                     package_menu_kind, prune_package_selection,
-                                     virtue_split)
+from exalted_builder.ui.view import (
+    _cost_str,
+    _style_label,
+    augmentation_category,
+    build_augmentation_view,
+    build_charm_detail,
+    build_elemental_power_picker,
+    build_package_menu,
+    build_sheet_view,
+    build_thaum_picker,
+    package_menu_kind,
+)
 
-ROW_H = 160            # vertical space between tree levels
-GAP_X = 40             # horizontal gap between sibling subtrees
-NODE_H = 56
-MIN_W = 150            # smallest node box
-MAX_NODE_W = 260       # largest node box; longer labels elide with an ellipsis
-MAX_LEVEL_NODES = 6    # cap nodes in one tree-level row; wider levels sub-row
-
-
-def _cached(cache, key, compute):
-    """Memoize `compute()` under `key` in `cache`, or just run it when `cache` is None.
-
-    ⚠ The cache belongs to ONE build. Never store it on the page, and never key it on the
-    RuleSet. `rules_db.reload_custom_layer` changes `ruleset.charms` IN PLACE. Thus a new
-    homebrew Charm appears on every page that holds that object. A cache that stays after
-    one build then supplies a catalogue that the user has changed.
-    """
-    if cache is None:
-        return compute()
-    if key not in cache:
-        cache[key] = compute()
-    return cache[key]
-
-
-def _arcanoi_categories(ruleset, cache=None):
-    """The category names whose Charms are Arcanoi. They are keyed on a Virtue. ⚠ They are
-    not the spirit Charms. A spirit Charm uses the same `min_virtue` axis, and it is a
-    different class with the `exalt_type` "Spirit"."""
-    return _cached(cache, "arcanoi_categories", lambda: {
-        c.category for c in ruleset.charms.values()
-        if c.min_virtue and c.exalt_type != "Spirit"})
-
-
-def group_of(category, ruleset, cache=None):
-    """The picker group a category belongs to: 'styles' / 'arcanoi' / 'abilities'.
-
-    ⚠ This function must agree with `picker._group_of`. A prefix names a martial-arts
-    category. A category is an arcanos when its base name, before a `:virtue` part, is one
-    of the Virtue-keyed categories that are not spirit categories. Every other category is
-    an ability Charm."""
-    if category.startswith("martial_arts:"):
-        return "styles"
-    return ("arcanoi" if category.split(":", 1)[0] in _arcanoi_categories(ruleset, cache)
-            else "abilities")
-
-
-def trees_for(ruleset, character, splat, group, cache=None):
-    """[(category_key, node_count)] for one splat's page in `group`, biggest first.
-
-    `cache` is an optional memo for one build. The other calls in the same rebuild share it
-    (see `_cached`). Each helper below is a pure function of the ruleset, and the
-    augmentation category also reads the splat of the character. ⚠ Each helper SCANS the
-    full Charm catalogue, and one rebuild calls them thousands of times.
-    """
-    found: set[str] = set()
-    for c in ruleset.charms.values():
-        if not charm_on_splat_page(ruleset, character, c, splat):
-            continue
-        split = _cached(cache, ("virtue_split", c.category),
-                        lambda cat=c.category: virtue_split(ruleset, cat))
-        for key in (split or [c.category]):
-            if group_of(key, ruleset, cache) == group:
-                found.add(key)
-    out = []
-    for key in found:
-        graph = build_charm_graph(ruleset, character, key, splat)
-        graph = _collapse_augment_nodes(ruleset, character, graph, cache)
-        if graph.nodes:
-            out.append((key, len(graph.nodes)))
-    return sorted(out, key=lambda t: -t[1])
-
-
-def splats_for(ruleset, character, group, cache=None):
-    """[exalt_type] the Splat dropdown offers on one tree group: the character's own
-    always first, then every other Exalt type with Charms in `group` while the caste
-    generalist privilege is open (core p.127).
-
-    One entry means the dropdown has nothing to choose and the caller hides it.
-
-    ⚠ Scan the catalogue. Do not call `trees_for` for each splat. `trees_for` builds the
-    graph of every category. One call for each Exalt type in each group lays out the full
-    Charm tree of every splat, and it does that to fill a dropdown.
-    """
-    own = character.exalt_type
-    if not validate.foreign_charms_open(ruleset, character):
-        return [own]
-    found: set[str] = set()
-    for c in ruleset.charms.values():
-        if not c.exalt_type or c.exalt_type == own:
-            continue
-        if not charm_on_splat_page(ruleset, character, c, c.exalt_type):
-            continue
-        split = _cached(cache, ("virtue_split", c.category),
-                        lambda cat=c.category: virtue_split(ruleset, cat))
-        if any(group_of(key, ruleset, cache) == group for key in (split or [c.category])):
-            found.add(c.exalt_type)
-    return [own] + sorted(found)
-
-
-def _collapse_augment_nodes(ruleset, character, graph, cache=None):
-    """Collapse the Alchemical augmentation templates into ONE node for each type,
-    Transitory and Sustained, and route the prerequisite edges to those nodes. ⚠ The 18
-    '<Type> Augmentation of <Attribute>' ids stay separate in the data, because other Charms
-    name one of them as a prerequisite. The tree shows two summary nodes, and a selection on
-    one offers 'Pick Attributes'. Without this collapse, eighteen unconnected nodes appear
-    in every tree that depends on them. For example, a close-combat Charm names 'Transitory
-    Augmentation of Dexterity'."""
-    # ⚠ This function is the slow one. It reads every Charm through `charm_matches_splat`,
-    # and one rebuild collapses approximately 90 trees. Without the cache, one page build
-    # makes 180,000 calls.
-    aug_cat = _cached(cache, "augmentation_category",
-                      lambda: augmentation_category(ruleset, character))
-    if aug_cat is None:
-        return graph
-    owned = set(character.charms)
-    types: dict[str, list[CharmNode]] = {}
-    for n in graph.nodes:
-        c = ruleset.charms.get(n.id)
-        if c is None or c.category != aug_cat:
-            continue
-        title = c.name.split(" Augmentation of ", 1)[0] + " Augmentation"
-        types.setdefault(title, []).append(n)
-    if not types:
-        return graph
-    drop = {n.id for ns in types.values() for n in ns}
-    title_of = {n.id: title for title, ns in types.items() for n in ns}
-
-    summaries: list[CharmNode] = []
-    summary_id: dict[str, str] = {}
-    for title, ns in types.items():
-        s = CharmNode(
-            id=f"augment:{title.split()[0].lower()}",
-            label=title,
-            state="owned" if any(n.id in owned for n in ns) else "available",
-            min_ability=0, min_essence=0,
-            external=True)
-        summaries.append(s)
-        summary_id[title] = s.id
-
-    nodes = [n for n in graph.nodes if n.id not in drop] + summaries
-    edges = []
-    for prereq, charm_id in graph.edges:
-        if prereq in title_of:
-            edges.append((summary_id[title_of[prereq]], charm_id))
-        elif prereq not in drop and charm_id not in drop:
-            edges.append((prereq, charm_id))
-    roots = [rid for rid in graph.roots if rid not in drop]
-    with_incoming = {child for _, child in edges}
-    for s in summaries:
-        if s.id not in with_incoming:
-            roots.append(s.id)
-    return CharmGraph(graph.category, nodes, edges, roots)
-
-
-def spell_circles(ruleset, character):
-    """Spell-circle display values this splat could ever reach, in display order."""
-    reachable = {r.circle for r in build_spell_picker(ruleset, character)}
-    return [c.value for c in CIRCLE_DISPLAY_ORDER if c.value in reachable]
-
-
-def spells_in_circle(ruleset, circle_value):
-    """(name, Spell) pairs in one circle, sorted by name."""
-    spells = [s for s in ruleset.spells.values() if s.circle.value == circle_value]
-    spells.sort(key=lambda s: s.name)
-    return [(s.name, s) for s in spells]
+from .charm_catalogue import _cached, spell_circles, spells_in_circle, splats_for, trees_for
+from .charm_layout import _tree_positions as _tree_positions
+from .charm_packages import build_package_dialog
+from .charm_tree import CharmTreeView, NodeItem
+from .charm_tree import EdgeItem as EdgeItem
+from .charm_tree import populate as populate
+from .theme import CARD, CUSTOM, MUTED, TREE
+from .theme import accent as accent_light
+from .trait_widgets import DotTrack
 
 
 def _detail_html(obj, currency: str = ""):
@@ -271,449 +136,6 @@ def _detail_html(obj, currency: str = ""):
     return "<br>".join(parts)
 
 
-class NodeItem(QGraphicsRectItem):
-    """One Charm box: name + minimum line, coloured by the node's owned/available/locked
-    state. `external` (a prerequisite drawn in from another category) gets a dashed
-    border. Selectable so the scene's selectionChanged drives the detail panel."""
-
-    def __init__(self, node, pal, font):
-        super().__init__()
-        self.node = node
-        fm = QFontMetricsF(font)
-        w = min(MAX_NODE_W, max(MIN_W, fm.horizontalAdvance(node.label) + 28))
-        self.setRect(0, 0, w, NODE_H)
-        self.setFlags(QGraphicsItem.ItemIsSelectable)
-        self.setZValue(1)
-        self._pal = pal
-        self._font = font
-        self._label = fm.elidedText(node.label, Qt.ElideRight, w - 20)
-        self._min_font = QFont(font)
-        self._min_font.setPointSizeF(max(6.5, font.pointSizeF() - 1.5))
-
-    def paint(self, painter, option, widget=None):
-        state = self.node.state
-        if state == "owned":
-            fill, border, text = self._pal.accent, self._pal.accent_dark, "#ffffff"
-        elif state == "available":
-            fill, border, text = self._pal.node_bg, self._pal.accent, self._pal.ink
-        else:
-            fill, border, text = "#ececec", "#b8b8b8", "#8a8a8a"
-        path = QPainterPath()
-        path.addRoundedRect(self.rect(), 7, 7)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.fillPath(path, QColor(fill))
-        selected = bool(option.state & QStyle.State_Selected)
-        pen = QPen(QColor(border), 2 if selected else 1)
-        if self.node.external:
-            pen.setStyle(Qt.DashLine)
-        painter.setPen(pen)
-        painter.drawPath(path)
-        painter.setPen(QColor(text))
-        painter.setFont(self._font)
-        painter.drawText(self.rect().adjusted(10, 6, -10, -22), Qt.AlignLeft, self._label)
-        painter.setFont(self._min_font)
-        painter.drawText(
-            self.rect().adjusted(10, 28, -10, -6), Qt.AlignLeft,
-            f"Ab {self.node.min_ability} · Ess {self.node.min_essence}")
-
-
-class EdgeItem(QGraphicsPathItem):
-    """A prerequisite edge drawn as a polyline with an arrowhead at the target.
-
-    Straight when it clears every node box; a crossing edge gets a U detour down the
-    side of the band of boxes it would pass through. Semi-transparent so overlaps
-    read as lines rather than a solid blob. The arrowhead points along the last
-    segment, from prerequisite to Charm — the direction the graph reads."""
-
-    def __init__(self, points, color: str):
-        super().__init__()
-        self._color = QColor(color)
-        self._points = points
-        path = QPainterPath(QPointF(*points[0]))
-        for pt in points[1:]:
-            path.lineTo(QPointF(*pt))
-        self.setPath(path)
-        self.setZValue(0)
-        pen_color = QColor(self._color)
-        pen_color.setAlpha(170)
-        self.setPen(QPen(pen_color, 1.2))
-
-    def paint(self, painter, option, widget=None):
-        super().paint(painter, option, widget)
-        x1, y1 = self._points[-2]
-        x2, y2 = self._points[-1]
-        dx, dy = x2 - x1, y2 - y1
-        norm = math.hypot(dx, dy)
-        if norm == 0:
-            return
-        ux, uy = dx / norm, dy / norm
-        length, half = 9.0, 4.0
-        tip = QPointF(x2, y2)
-        base = QPointF(x2 - ux * length, y2 - uy * length)
-        px, py = -uy, ux
-        p1 = base + QPointF(px * half, py * half)
-        p2 = base - QPointF(px * half, py * half)
-        painter.save()
-        painter.setPen(Qt.NoPen)
-        arrow = QColor(self._color)
-        arrow.setAlpha(170)
-        painter.setBrush(arrow)
-        painter.drawPolygon(QPolygonF([tip, p1, p2]))
-        painter.restore()
-
-
-def _tree_positions(graph, width_of):
-    """{id: (x_centre, y)} for a tidy-tree layout of the Charm DAG.
-
-    Each node is centred over its children; leaves pack left-to-right by their own
-    width; a subtree reserves `max(own width, children's combined width)` so a wide
-    parent never overlaps the next subtree. A level wider than MAX_LEVEL_NODES
-    sub-rows (Prismatic Arrangement of Creation roots eleven Charms — 6+5, each in
-    its own column, next row down), bounding width without overlapping. A node with
-    several prerequisites hangs off its FIRST parent (this is a tree, not a full
-    DAG); the rest draw as ordinary edges. Roots form a left-to-right forest; roots
-    with NO children (isolated entry Charms — nothing in the tree needs them) move to
-    their own row below the forest so they do not clutter the fan."""
-    primary: dict[str, str] = {}
-    for p, c in graph.edges:
-        primary.setdefault(c, p)
-    children: dict[str, list[str]] = defaultdict(list)
-    for c, p in primary.items():
-        children[p].append(c)
-    for subs in children.values():
-        subs.sort()
-    roots = [n.id for n in graph.nodes if n.id not in primary]
-
-    def subtree_width(nid):
-        subs = children[nid]
-        if not subs:
-            return width_of[nid]
-        span = sum(subtree_width(c) for c in subs) + GAP_X * (len(subs) - 1)
-        return max(width_of[nid], span)
-
-    pos: dict[str, tuple[float, float]] = {}
-
-    def place(nid, x_left, y):
-        w = subtree_width(nid)
-        subs = children[nid]
-        if not subs:
-            pos[nid] = (x_left + width_of[nid] / 2, y)
-            return
-        child_span = sum(subtree_width(c) for c in subs) + GAP_X * (len(subs) - 1)
-        acc = x_left + (w - child_span) / 2
-        for i, c in enumerate(subs):
-            cw = subtree_width(c)
-            place(c, acc, y + ROW_H + (i // MAX_LEVEL_NODES) * ROW_H)
-            acc += cw + GAP_X
-        pos[nid] = (x_left + w / 2, y)
-
-    # ⚠ A root is a LEAF root only when no graph edge leaves it. A root whose graph-children
-    # selected a different primary parent still has edges to draw. Thus it must stay in the
-    # forest. If you read `children`, which is the primary tree, such a root moves to the
-    # bottom row, and its edges become long lines back into the forest.
-    graph_children = {p for p, _ in graph.edges}
-    tree_roots = [r for r in roots if r in graph_children]
-    leaf_roots = [r for r in roots if r not in graph_children]
-    # Group the roots by the children that they feed. Thus a tree where many entry Charms
-    # go to one form, for example Prismatic Arrangement, reads as a group. The shared form
-    # goes below its first feeder, and the feeders are next to each other. Thus the other
-    # feeder edges are short, and they do not cross the full group.
-    child_of: dict[str, list[str]] = defaultdict(list)
-    for p, c in graph.edges:
-        child_of[p].append(c)
-    tree_roots.sort(key=lambda r: (tuple(sorted(child_of[r])), r))
-    x = 0.0
-    for i, r in enumerate(tree_roots):
-        place(r, x, 10.0 + (i // MAX_LEVEL_NODES) * ROW_H)
-        x += subtree_width(r) + GAP_X
-    if leaf_roots:
-        leaf_y = max((pos[n][1] for n in pos), default=10.0) + ROW_H
-        lx = 0.0
-        for r in leaf_roots:
-            pos[r] = (lx + width_of[r] / 2, leaf_y)
-            lx += width_of[r] + GAP_X
-    return pos
-
-
-def _segment_hits_rect(bx, by, ex, ey, l, t, r, b):
-    """True when the segment (bx,by)-(ex,ey) crosses the rect. This function tests points
-    along the segment. It does not calculate the exact intersection."""
-    for i in range(21):
-        f = i / 20
-        px = bx + (ex - bx) * f
-        py = by + (ey - by) * f
-        if l <= px <= r and t <= py <= b:
-            return True
-    return False
-
-
-def _rect_entry(px, py, qx, qy, l, t, r, b):
-    """The first point where the segment (px,py)-(qx,qy) enters the rect. The start must be
-    outside the rect, and the end must be on the rect or inside it. The method is the entry
-    parameter of the Liang-Barsky algorithm."""
-    dx, dy = qx - px, qy - py
-    tmin, tmax = 0.0, 1.0
-    for p, q in ((-dx, px - l), (dx, r - px), (-dy, py - t), (dy, b - py)):
-        if p == 0:
-            continue
-        t0 = q / p
-        if p < 0:
-            if t0 > tmin:
-                tmin = t0
-        elif t0 < tmax:
-            tmax = t0
-    if tmin > tmax:
-        return None
-    return (px + tmin * dx, py + tmin * dy)
-
-
-def _shorten_to_box(pts, box, margin):
-    """Pull the polyline's last point back from `box` so the arrowhead sits clear.
-
-    ⚠ Move the tip from the ENTRY point along the OUTWARD NORMAL of the entry edge. Do not
-    move it along the direction of the edge. A shallow diagonal that moves along its own
-    direction keeps the arrow at the height of the box, and the node then covers half of the
-    arrow. With a `margin` that is larger than the half-width of the arrow, the full
-    triangle is outside the box. The tip is `margin` out along the normal, and the base is
-    `margin + L·|n·u|` out."""
-    x1, y1 = pts[-2]
-    x2, y2 = pts[-1]
-    entry = _rect_entry(x1, y1, x2, y2, *box)
-    if entry is None:
-        return pts
-    l, t, r, b = box
-    ex, ey = entry
-    if abs(ey - t) < 1e-6:                      # entered the top edge
-        nx, ny = 0.0, -1.0
-    elif abs(ey - b) < 1e-6:                    # the bottom edge
-        nx, ny = 0.0, 1.0
-    elif abs(ex - l) < 1e-6:                    # the left edge
-        nx, ny = -1.0, 0.0
-    else:                                       # the right edge
-        nx, ny = 1.0, 0.0
-    return pts[:-1] + [(ex + nx * margin, ey + ny * margin)]
-
-
-def _route_edge(start, end, boxes, rails, target):
-    """A polyline from `start` to `end` that avoids `boxes` and `rails`. `boxes` are the
-    node rects, and this function excludes the two endpoints. `rails` are the horizontal
-    runs that the detours already use. ⚠ A new detour must not use an existing rail. Thus a
-    parallel detour takes an offset, and the two do not overlap.
-
-    The line is straight when it avoids everything. In any other case, the route is a U
-    along the side of the band of boxes that the straight line crosses. The order of the
-    attempts is: left, then right, then rail offsets up and down. This function moves the
-    last point away from the child (`target`), thus the arrowhead is clear of the node. It
-    returns the straight line when it finds no clear detour."""
-    bx, by = start.x(), start.y()
-    cx, cy = end.x(), end.y()
-
-    def clear(pts):
-        for i in range(len(pts) - 1):
-            x1, y1 = pts[i]
-            x2, y2 = pts[i + 1]
-            for l, t, r, b in boxes:
-                if _segment_hits_rect(x1, y1, x2, y2, l, t, r, b):
-                    return False
-        return True
-
-    def rails_free(pts):
-        for i in range(len(pts) - 1):
-            x1, y1 = pts[i]
-            x2, y2 = pts[i + 1]
-            if y1 != y2:                 # only the horizontal runs matter
-                continue
-            for ry, rx1, rx2 in rails:
-                if abs(y1 - ry) < 5 and min(x1, x2) < rx2 and max(x1, x2) > rx1:
-                    return False
-        return True
-
-    def claim(pts):
-        for i in range(len(pts) - 1):
-            x1, y1 = pts[i]
-            x2, y2 = pts[i + 1]
-            if y1 != y2:
-                continue
-            rails.append((y1, min(x1, x2), max(x1, x2)))
-
-    straight = [(bx, by), (cx, cy)]
-    if clear(straight):
-        return _shorten_to_box(straight, target, 8)
-    hit = [box for box in boxes if _segment_hits_rect(bx, by, cx, cy, *box)]
-    l = min(box[0] for box in hit)
-    r = max(box[2] for box in hit)
-    t = min(box[1] for box in hit)
-    b = max(box[3] for box in hit)
-    for sx in (l - 14, r + 14):
-        for dy in (0, -16, 16, -32, 32):
-            y_top, y_bot = t - 14 + dy, b + 14 + dy
-            pts = [(bx, by), (bx, y_top), (sx, y_top), (sx, y_bot), (cx, y_bot), (cx, cy)]
-            if clear(pts) and rails_free(pts):
-                claim(pts)
-                return _shorten_to_box(pts, target, 8)
-    return _shorten_to_box(straight, target, 8)
-
-
-def populate(scene, graph, pal, font):
-    """Add node and edge items for `graph` to `scene`; returns {id: NodeItem}.
-
-    `_tree_positions` gives the position of each node. Each node is centred over its
-    children, and the leaves pack by their own width. An edge runs from the bottom centre of
-    each prerequisite in the graph to the top centre of the node. The route avoids each node
-    box that the straight path crosses."""
-    items = {n.id: NodeItem(n, pal, font) for n in graph.nodes}
-    width_of = {nid: items[nid].rect().width() for nid in items}
-    height_of = {nid: items[nid].rect().height() for nid in items}
-    pos = _tree_positions(graph, width_of)
-    boxes = {nid: (pos[nid][0] - width_of[nid] / 2, pos[nid][1],
-                   pos[nid][0] + width_of[nid] / 2, pos[nid][1] + height_of[nid])
-             for nid in pos}
-    for nid, (x, y) in pos.items():
-        item = items[nid]
-        item.setPos(x - item.rect().width() / 2, y)
-        scene.addItem(item)
-    rails: list[tuple[float, float, float]] = []
-    for p, c in graph.edges:
-        if p not in items or c not in items:
-            continue
-        s, e = items[p], items[c]
-        start = s.pos() + QPointF(s.rect().width() / 2, s.rect().height())
-        end = e.pos() + QPointF(e.rect().width() / 2, 0)
-        obstacles = [box for nid, box in boxes.items() if nid != p and nid != c]
-        scene.addItem(EdgeItem(_route_edge(start, end, obstacles, rails, boxes[c]),
-                               pal.graph_border))
-    return items
-
-
-class CharmTreeView(QGraphicsView):
-    """The Charm tree of one category. It fills its scene again from `build_charm_graph`.
-
-    `graph` is the CharmGraph that this view rendered last. The detail panel and the tests
-    read it. `category_combo` and `splat_combo` are the dropdowns of the owning tab, and
-    `reload_tree` reads them."""
-
-    def __init__(self, ruleset, character, cache=None):
-        super().__init__()
-        self._ruleset = ruleset
-        self._character = character
-        # The memo of the owning rebuild (see `_cached`). The view can hold it for its full
-        # life, because `_tree_page` builds a NEW view on each reload. Thus the two have the
-        # same life. ⚠ Put only splat-derived values in this memo. Never put a value that
-        # depends on the Charms that the character OWNS. A purchase changes that set while
-        # the view exists.
-        self._cache = cache
-        self.graph = None
-        self.category_combo = None
-        self.splat_combo = None
-        self.style_head = None          # the martial-arts style panel, when the tab
-        self.style_body = None          # has one — see CharmsPage._style_panel
-        self._pending_fit = False
-        self._fit_attempts = 0
-        self._just_zoomed = False
-        self._scene = QGraphicsScene(self)
-        self.setScene(self._scene)
-        self.setRenderHint(QPainter.Antialiasing)
-        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
-        self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
-        self.setDragMode(QGraphicsView.ScrollHandDrag)
-        self.setBackgroundBrush(QColor(TREE))
-
-    def reload_tree(self):
-        """Re-render from the two dropdowns this view owns.
-
-        ⚠ This method is the ONE place that reads the (category, splat) pair. Do not pass
-        `character.exalt_type` to `show_tree`. A call site on the purchase path that does
-        that shows no fault until the user buys something. A tree of a different splat then
-        changes back to the splat of the character on the next click."""
-        category = (self.category_combo.currentData()
-                    if self.category_combo is not None else "")
-        splat = self.splat_combo.currentData() if self.splat_combo is not None else ""
-        self.show_tree(category or "", splat or self._character.exalt_type)
-
-    def show_tree(self, category, splat):
-        graph = build_charm_graph(self._ruleset, self._character, category, splat)
-        graph = _collapse_augment_nodes(self._ruleset, self._character, graph,
-                                        self._cache)
-        self.graph = graph
-        self._scene.clear()
-        if not graph.nodes:
-            self._pending_fit = False
-            return
-        font = QFont(self.font())
-        font.setPointSizeF(9.5)
-        populate(self._scene, graph, theme.palette(splat or self._character.exalt_type), font)
-        self._scene.setSceneRect(self._scene.itemsBoundingRect().adjusted(-40, -40, 40, 40))
-        # Fit the scene at the smallest zoom that shows every node. ⚠ The viewport of a new
-        # tab starts at 0x0, and it grows in stages during the layout. Thus one immediate
-        # `fitInView` runs against a small size and leaves the tree at a small zoom. Defer
-        # the fit, and fit again until the viewport size stops to change. Then leave the
-        # transform to the user.
-        self._pending_fit = True
-        self._fit_attempts = 0
-        QTimer.singleShot(0, self._fit_attempt)
-
-    def _fit_attempt(self):
-        if not self._pending_fit:
-            return
-        self._fit_attempts += 1
-        try:
-            sized = self.viewport().width() > 0 and self.viewport().height() > 0
-        except RuntimeError:
-            self._pending_fit = False                    # view destroyed — stop
-            return
-        if sized:
-            self.fitInView(self._scene.sceneRect(), Qt.KeepAspectRatio)
-            # The layout completes over several event cycles. Fit again a limited number of
-            # times, thus the transform reaches the final viewport size.
-            if self._fit_attempts < 6:
-                QTimer.singleShot(0, self._fit_attempt)
-            else:
-                self._pending_fit = False
-        else:
-            if self._fit_attempts >= 60:                 # never got a size — give up
-                self._pending_fit = False
-            else:
-                QTimer.singleShot(0, self._fit_attempt)  # still no size — keep waiting
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        # Fit again when the view changes size, for example on a window resize or a
-        # splitter drag. Thus the tree fills the current view. ⚠ A wheel zoom makes the
-        # scrollbars appear, which makes the VIEW smaller for several frames and sends
-        # resize events. A fit on those events removes the zoom. Thus skip a resize while
-        # the user turns the wheel. The deferred fit sets the initial size.
-        if self._just_zoomed or event.size() == event.oldSize():
-            return
-        if self.graph is not None and self._scene.items():
-            self.fitInView(self._scene.sceneRect(), Qt.KeepAspectRatio)
-
-    def _clear_zoom_flag(self):
-        self._just_zoomed = False
-
-    def wheelEvent(self, event):
-        # Zoom in proportion to the delta. One full mouse notch (delta 120) scales by
-        # approximately 1.2. The small smooth-scroll deltas of a trackpad scale less. Thus
-        # the same physical scroll distance gives the same zoom on each device. ⚠ Do not use
-        # a fixed factor for each event. A trackpad then zooms much faster than a mouse.
-        # ⚠ A Wayland touchpad sends `pixelDelta` only. Read that value as a fallback, and
-        # treat a delta of zero as no action. Do not treat it as "scroll down".
-        delta = event.angleDelta().y()
-        if delta == 0:
-            delta = event.pixelDelta().y()
-        if delta == 0:
-            event.accept()
-            return
-        # A zoom makes the scrollbars appear. That makes the view smaller and sends resize
-        # events for several frames. ⚠ A fit on those events removes the zoom. Set this flag,
-        # thus `resizeEvent` ignores a resize until the wheel action ends.
-        self._just_zoomed = True
-        QTimer.singleShot(250, self._clear_zoom_flag)
-        factor = 1.0015 ** delta
-        if 0.05 <= self.transform().m11() * factor <= 10:
-            self.scale(factor, factor)
-        event.accept()
-
-
 class CappedCombo(QComboBox):
     """QComboBox whose popup is capped at `max_rows` rows.
 
@@ -743,7 +165,7 @@ class CharmsPage(QWidget):
     dropdown and its tree view. The shared detail panel shows the selection of the active
     tab. `reload()` rebuilds the full set of tabs for the character in ctx."""
 
-    def __init__(self, ruleset, ctx, *, notify=None, on_change=None, parent=None):
+    def __init__(self, ruleset, ctx: EditorContext, *, notify=None, on_change=None, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx
@@ -864,7 +286,7 @@ class CharmsPage(QWidget):
         self.reload()
 
     def _char(self):
-        return self._ctx["char"]
+        return self._ctx.character
 
     def _clear_lay(self, lay) -> None:
         """Empty `lay`, and detach every descendant immediately. ⚠ Call `qt/layout.py`.
@@ -2365,202 +1787,8 @@ class CharmsPage(QWidget):
             dialog.exec()
 
     def _build_package_dialog(self, charm_id: str):
-        """Build the package chooser and do NOT run it. `exec()` stops a headless run, thus
-        this is the seam that the tests drive. The Gear page and the Advantages page use the
-        same shape. Returns None when `charm_id` is not a variant-menu Charm.
-
-        The dialog shows the packages that the character owns, and the user can remove each
-        one before the lock. Below them it shows one checkbox for each pick, then Add or
-        Buy. The selection stays in the dialog, and it reaches the character on a confirm
-        only. Thus Cancel changes nothing. ⚠ This dialog does not decide legality.
-        `view.build_package_menu` supplies the reasons of the picks, and
-        `engine.charm_actions` makes the purchase. That module refuses a purchase above the
-        limit, and a purchase that the character cannot pay for.
-
-        Handles for tests and for the rebuild: `.selection`, `.checks` (keyed by pick
-        key — never index a `findChildren` list), `.confirm`, `.rebuild`."""
-        first = build_package_menu(self._ruleset, self._char(), charm_id)
-        if first is None:
-            return None
-        dialog = QDialog(self)
-        dialog.setWindowTitle(first.name)
-        dialog.setMinimumWidth(560)
-        outer = QVBoxLayout(dialog)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        inner = QWidget()
-        body = QVBoxLayout(inner)
-        scroll.setWidget(inner)
-        outer.addWidget(scroll, 1)
-        selection: list[str] = []
-        # The shape of the live menu, in lists of one element. Thus the handlers below read
-        # the values of the LAST rebuild, not a copy from before a purchase.
-        menu_needed = [1]
-        menu_kind = [""]
-        sync_parts: list = []    # [the "Choose N" label, {pick key: its reason label}]
-
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        cancel = QPushButton("Cancel")
-        cancel.clicked.connect(dialog.reject)
-        confirm = QPushButton("Add")
-        buttons.addWidget(cancel)
-        buttons.addWidget(confirm)
-        outer.addLayout(buttons)
-
-        def flip(key: str, checked: bool) -> None:
-            if checked:
-                if menu_needed[0] == 1:
-                    # A one-pick menu reads as radio buttons: picking replaces.
-                    selection[:] = [key]
-                elif key not in selection:
-                    selection.append(key)
-            else:
-                if key in selection:
-                    selection.remove(key)
-                selection[:] = prune_package_selection(
-                    self._ruleset, self._char(), charm_id, selection)
-            # ⚠ SYNC the rows. Never rebuild them. A pick adds no row and removes no row. A
-            # rebuild below the click moves the scroll area to its bottom, because a delete
-            # of the focused checkbox gives the focus to another widget, and a QScrollArea
-            # scrolls to that widget. Only a purchase or a removal changes the shape of this
-            # dialog.
-            sync()
-
-        def buy() -> None:
-            # ⚠ Each kind writes to its OWN list on the Character. Thus `menu.kind` selects
-            # the dispatcher. Never select it from the shape of the selection.
-            if menu_kind[0] == "gift":
-                ok = self._act(charm_actions.add_gift_purchase, self._ruleset,
-                               self._char(), sorted(selection))
-            elif menu_kind[0] == "variant":
-                ok = self._act(charm_actions.add_variant_purchase, self._ruleset,
-                               self._char(), charm_id, sorted(selection))
-            else:
-                ok = self._act(charm_actions.add_ox_body, self._ruleset,
-                               self._char(), selection[0])
-            if ok:
-                self._refresh_current_tree()
-                dialog.accept()
-
-        def remove(index: int) -> None:
-            action = {"gift": charm_actions.remove_gift_purchase,
-                      "variant": charm_actions.remove_variant_purchase}.get(
-                          menu_kind[0], charm_actions.remove_ox_body)
-            if self._act(action, self._char(), index):
-                selection.clear()
-                self._refresh_current_tree()
-                rebuild()
-
-        def rebuild() -> None:
-            # A removal changes the list of owned packages above the picks. Thus this code
-            # rebuilds the rows. Keep the scroll position of the user.
-            at = scroll.verticalScrollBar().value()
-            QTimer.singleShot(0, lambda: scroll.verticalScrollBar().setValue(at))
-            clear_layout(body)
-            char = self._char()
-            menu = build_package_menu(self._ruleset, char, charm_id, selection)
-            if menu is None:                      # the Charm left the rule set
-                dialog.reject()
-                return
-            menu_needed[0] = menu.needed
-            menu_kind[0] = menu.kind
-            pal = theme.palette(char.exalt_type)
-            # ⚠ Do NOT repeat the description of the Charm here. The detail pane that opened
-            # this dialog shows it. The description of Deadly Beastman is eleven lines, and
-            # it moves the picks off the first screen.
-            if menu.note:
-                note = QLabel(menu.note)
-                note.setWordWrap(True)
-                note.setStyleSheet(f"color:{MUTED};")
-                body.addWidget(note)
-            # ⚠ The limit on the purchases comes from the data of the splat. Never write it
-            # in the code. Lunar Ox-Body counts Stamina, and every other splat counts
-            # Endurance. A unique-version menu takes its limit from its versions.
-            # `cap_phrase` is the ONE place that builds that sentence.
-            head = QLabel(f"Bought {menu.bought} / {menu.cap}  ·  {menu.cap_phrase}")
-            head.setStyleSheet(f"font-weight:bold; color:{accent_light(pal)};")
-            body.addWidget(head)
-            for h in menu.held:
-                row = QHBoxLayout()
-                row.addWidget(QLabel("• " + h.label), 1)
-                if not char.chargen_locked:
-                    drop = QPushButton("Remove")
-                    drop.clicked.connect(lambda _=None, i=h.index: remove(i))
-                    row.addWidget(drop)
-                body.addLayout(row)
-            if menu.bought >= menu.cap:
-                over = QLabel(f"Raise {menu.cap_trait} to buy more." if menu.cap
-                              else f"Needs at least 1 {menu.cap_unit} of "
-                                   f"{menu.cap_trait}.")
-                over.setStyleSheet(f"color:{MUTED};")
-                body.addWidget(over)
-            choose = QLabel("")
-            choose.setStyleSheet("font-weight:bold;")
-            body.addWidget(choose)
-            dialog.checks = {}
-            reasons = {}
-            for pick in menu.picks:
-                row = QHBoxLayout()
-                cb = QCheckBox(pick.label)
-                dialog.checks[pick.key] = cb
-                cb.toggled.connect(lambda checked, k=pick.key: flip(k, checked))
-                row.addWidget(cb)
-                if pick.max_purchases > 1:
-                    rep = QLabel(f"repeatable ×{pick.max_purchases}")
-                    rep.setStyleSheet(f"color:{MUTED};")
-                    row.addWidget(rep)
-                # Build this label empty, also when the pick has no reason now. The reason
-                # appears and goes away as the selection changes, and `sync` writes text
-                # only.
-                why = QLabel("")
-                why.setStyleSheet("color:#b45309; font-style:italic;")
-                reasons[pick.key] = why
-                row.addWidget(why)
-                row.addStretch(1)
-                body.addLayout(row)
-                if pick.description:
-                    text = QLabel(pick.description)
-                    text.setWordWrap(True)
-                    text.setContentsMargins(24, 0, 0, 4)
-                    text.setStyleSheet(f"color:{MUTED};")
-                    body.addWidget(text)
-            body.addStretch(1)
-            sync_parts[:] = [choose, reasons]
-            sync()
-
-        def sync() -> None:
-            """Update the pick rows in place from the current selection. It sets the ticks,
-            the rows that the user can pick, the reason of each row, and the confirm button.
-            ⚠ It creates no widget and deletes no widget. Thus the scroll position stays."""
-            menu = build_package_menu(self._ruleset, self._char(), charm_id, selection)
-            if menu is None:
-                return
-            choose, reasons = sync_parts
-            choose.setText(f"Choose {menu.needed} — {len(selection)}/{menu.needed} "
-                           f"selected")
-            full = len(selection) >= menu.needed
-            for pick in menu.picks:
-                cb = dialog.checks[pick.key]
-                picked = pick.key in selection
-                cb.blockSignals(True)
-                cb.setChecked(picked)
-                cb.blockSignals(False)
-                # ⚠ A menu with one pick never disables a row that the user did not pick. A
-                # new pick replaces the old one. Thus its variants stay clickable, as radio
-                # buttons do.
-                blocked = bool(pick.reason) or (full and menu.needed > 1)
-                cb.setEnabled(picked or not blocked)
-                reasons[pick.key].setText(pick.reason)
-            confirm.setText(f"Buy · {menu.price} XP" if menu.price else "Add")
-            confirm.setEnabled(len(selection) == menu.needed)
-
-        confirm.clicked.connect(buy)
-        dialog.selection = selection
-        dialog.confirm = confirm
-        dialog.rebuild = rebuild
-        rebuild()
-        return dialog
+        return build_package_dialog(self, charm_id, self._ruleset, self._char(),
+                                    self._act, self._refresh_current_tree)
 
     def _section_header(self, text: str, pal) -> QLabel:
         lbl = QLabel(text)

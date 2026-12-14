@@ -27,10 +27,10 @@ from pathlib import Path
 
 from nicegui import app, ui
 
-from .. import custom_content, persistence, rules_db
+from ..editor_context import EditorContext, HostedContext, load_with_rules
+from .. import persistence, rules_db
 from ..engine import lifecycle, validate
 from ..models.character import Character, new_character_id
-from ..models.party import Party
 from ..models.rules import RuleSet
 from ..server import auth, nav
 from ..server.config import storage_secret
@@ -93,96 +93,22 @@ class _NullDialog:
         pass
 
 
-def make_context(character: Character, save_path: Path) -> dict:
-    """One browser session's mutable context. The builder ('/') and the GM party
-    page ('/gm') of ONE session work on the same objects — see `register_pages`,
-    which holds one of these for each session.
-
-    ⚠ The context that a caller gives to `register_pages` is a PROTOTYPE. Each
-    session gets a copy of it. See `session_context_factory`.
-
-    `char` is whichever character the builder is currently pointed at; `dir` is the
-    folder saves land in (the filename is derived from the character's name at save
-    time, so renaming the character renames its file). `party` is the GM roster and
-    `member` the index within it that `char` came from, or None when editing a
-    standalone character that is not in the party.
-
-    `adversary_catalog` is the Storyteller's template list (rules_db.
-    load_adversary_catalog). It sits here rather than on the RuleSet because it is
-    not rules — see that function. Defaults to empty so a caller that never loads
-    it still gets a working roster, offering blank entries only.
-
-    `home_dir` is the folder this session owns. A character that has no file of its
-    own lands there: a new character, and an uploaded one. ⚠ Read this field. Do
-    not call `persistence.default_save_dir()` in a handler. That function is
-    process-wide, thus it takes a hosted session out of its own directory and into
-    one that every session shares. See `session_context_factory`.
-
-    `custom_dir` is the homebrew library of this session. None is the default
-    library, which is correct for the desktop only. ⚠ Give this field to each
-    call that reads or writes the library. A call with no folder uses the
-    default library, and the hosted server refuses that.
-    """
-    return {"char": character, "path": save_path, "dir": Path(save_path).parent,
-            "home_dir": persistence.default_save_dir(), "custom_dir": None,
-            "party": Party(id="party.new"), "party_path": None, "member": None,
-            "adversary_catalog": {}}
+def make_context(character: Character, save_path: Path) -> EditorContext:
+    return EditorContext(character, Path(save_path))
 
 
-def open_member(ctx: dict, index: int) -> None:
-    """Point the builder at party member `index`. The Character is shared by
-    reference, not copied, so anything the builder edits mutates the party member
-    in place and the card reflects it without any syncing code."""
-    member = ctx["party"].members[index]
-    ctx["char"] = member.character
-    ctx["member"] = index
-    ctx["path"] = ctx["dir"] / persistence.suggested_filename(member.character)
+def open_member(ctx: EditorContext, index: int) -> None:
+    ctx.open_member(index)
 
 
-def close_member(ctx: dict) -> None:
-    """Forget which party member the builder is pointed at. The character object
-    itself is left alone — it is still in the party."""
-    ctx["member"] = None
+def close_member(ctx: EditorContext) -> None:
+    ctx.close_member()
 
 
-def session_context_factory(prototype: dict,
-                            ruleset: RuleSet | None = None) -> Callable[[str], dict]:
-    """Return a factory that makes one context for each browser session of the
-    DESKTOP app.
-
-    The factory takes a session key and returns a copy of `prototype`: a deep
-    copy of the Character and of the Party, the prototype's save destination,
-    and the SAME adversary catalogue. The catalogue is read-only rules data, thus
-    a copy of it costs memory and buys nothing. One user owns the file system,
-    thus Save writes the file that the user opened. `custom_dir` is None, the
-    default library, and the RuleSet is `ruleset` itself.
-
-    The hosted server does not use this. It has one context for each stored
-    character (`server/home.py`) since section 5 piece 4.
-
-    `SessionRegistry` calls this. The factory makes a new context on each call;
-    the registry, not the factory, gives one key one context.
-
-    ⚠ Inside one context, `char` can BE a party member's character, by identity.
-    `open_member` points it there by reference, and the party card then follows
-    the builder's edits with no syncing code. This function keeps that identity.
-    A copy of `char` and of `party` that is made separately breaks it, and no
-    other test fails. See hosting-state-model.md section 3.6.
-    """
-    def factory(key: str) -> dict:
-        party = prototype["party"].model_copy(deep=True)
-        member_of = next(
-            (index for index, member in enumerate(prototype["party"].members)
-             if member.character is prototype["char"]), None)
-        char = (party.members[member_of].character if member_of is not None
-                else prototype["char"].model_copy(deep=True))
-        return {"char": char, "path": prototype["path"], "dir": prototype["dir"],
-                "home_dir": prototype["home_dir"], "custom_dir": None, "ruleset": ruleset,
-                "party": party, "party_path": prototype["party_path"],
-                "member": prototype["member"],
-                "adversary_catalog": prototype["adversary_catalog"]}
-
-    return factory
+def session_context_factory(prototype: EditorContext, ruleset: RuleSet | None = None
+                            ) -> Callable[[str], EditorContext]:
+    """Each local browser session gets a private editor over the shared rulebook."""
+    return lambda key: prototype.fork(ruleset)
 
 
 def session_key() -> str:
@@ -201,7 +127,7 @@ def session_key() -> str:
 
 
 def build_app(ruleset: RuleSet, character: Character, save_path: Path,
-              *, ctx: dict | None = None, hosted: bool = False,
+              *, ctx: EditorContext | None = None, hosted: bool = False,
               home_path: str | None = None,
               on_lock: Callable[[], None] | None = None,
               in_campaign: bool = False,
@@ -212,7 +138,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
     builder still works with no party involved.
 
     ⚠ `save_path` builds the fallback context and nothing else. It is not the save
-    seam. The tabs receive `tab_save`, which reads the CURRENT `ctx["path"]`. This
+    seam. The tabs receive `tab_save`, which reads the CURRENT `ctx.save_path`. This
     function keeps a path because it owns the file dialogs; a tab does not. See
     hosting-state-model.md section 3.5.
 
@@ -220,7 +146,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
     It selects three behaviours, and it is ONE switch on purpose:
 
       1. The write-through auto-save timer starts.
-      2. Save writes to `ctx["path"]` instead of sending a download.
+      2. Save writes to `ctx.save_path` instead of sending a download.
       3. The session owns its destination: the hosted server gives each stored
          character its own file (`server/home.py`), and only it passes True.
 
@@ -277,28 +203,20 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         Save button and none of them calls this today. The Save control of the
         app is `save()` below, which adds the file dialogs.
         """
-        saving.save_to_path(ctx["path"], custom_dir=ctx["custom_dir"])(target)
-
-    def _quiet_save(target: Character) -> None:
-        """Write `target` to the current path and show no notification.
-
-        The auto-save timer calls this. It reads `ctx` at each call, for the same
-        reason that `tab_save` does.
-        """
-        saving.save_to_path(ctx["path"], notify=False,
-                            custom_dir=ctx["custom_dir"])(target)
+        ctx.save_current(target)
+        ui.notify(f"Saved to {ctx.save_path}", type="positive")
 
     # Made for each session, and before the handlers that reset it. The digest of
     # a 3 KB character costs 0.015 ms, thus the poll is free.
     auto = saving.AutoSave(
-        _quiet_save, ctx["char"],
+        ctx.save_current, ctx.character,
         on_error=lambda text: ui.notify(f"Auto-save failed: {text}", type="negative"))
 
     def _pal():
         """The palette for the current character's splat (red for Dragon-Blooded,
         gold for Solar). Re-derived on demand so loading/creating a character of a
         different splat re-themes the whole app."""
-        return theme.palette(ctx["char"].exalt_type)
+        return theme.palette(ctx.character.exalt_type)
 
     ui.add_head_html(cytoscape_head_html())
     ui.add_head_html(_pal().head_style())
@@ -309,8 +227,8 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         # three tabs and silence in four, and no test fails. See section 3.7.
         def poll_save() -> None:
             # A deleted or evicted context no longer owns a save destination.
-            if ctx["path"] is not None:
-                auto.poll(ctx["char"])
+            if ctx.save_path is not None:
+                auto.poll(ctx.character)
 
         ui.timer(saving.AUTOSAVE_SECONDS, poll_save)
         ui.context.client.on_delete(poll_save)
@@ -321,7 +239,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
 
     @ui.refreshable
     def content() -> None:
-        char = ctx["char"]
+        char = ctx.character
         _apply_chrome()          # keep the header/background in sync with the splat
         _sync_tabs()             # Edit ⇄ XP swap follows the lock
         if state["tab"] == "Edit":
@@ -330,9 +248,9 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         elif state["tab"] == "Gear":
             # ⚠ A hosted campaign copy has "library_dir" None: it has no library.
             gear_mod.build_gear(ruleset, char, tab_save, with_header=False,
-                                custom_dir=ctx.get("library_dir", ctx["custom_dir"]),
-                                library=ctx.get("library_dir", True) is not None,
-                                reload_library=ctx.get("reload_library"))
+                                custom_dir=ctx.library_dir if isinstance(ctx, HostedContext) else ctx.custom_dir,
+                                library=not isinstance(ctx, HostedContext) or ctx.library_dir is not None,
+                                reload_library=ctx.reload_library if isinstance(ctx, HostedContext) else None)
         elif state["tab"] == "Advantages":
             advantages.build_advantages(ruleset, char, tab_save, with_header=False)
         elif state["tab"] == "Charms":
@@ -350,7 +268,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
             # Rule-set editing, not character editing: it takes no Character and is
             # the one tab whose edits outlive the open save. It mutates `ruleset` in
             # place, so every other tab sees new homebrew without a restart.
-            custom_mod.build_custom(ruleset, custom_dir=ctx["custom_dir"],
+            custom_mod.build_custom(ruleset, custom_dir=ctx.custom_dir,
                                     with_header=False)
         else:
             sheet_app.render_sheet(viewmod.build_sheet_view(ruleset, char))
@@ -372,16 +290,15 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         factory gave it one, and the auto-save timer already writes there. This
         button makes that write immediate and reports it.
 
-        ⚠ Read `ctx["path"]` at call time. A Load or a New repoints it.
+        ⚠ Read `ctx.save_path` at call time. A Load or a New repoints it.
         """
-        target = ctx["path"]
+        target = ctx.save_path
         try:
-            persistence.save_character(ctx["char"], target,
-                                       custom_dir=ctx["custom_dir"])
+            ctx.save_current(ctx.character)
         except Exception as ex:                     # noqa: BLE001 - surface write errors
             ui.notify(f"Save failed: {ex}", type="negative")
             return
-        auto.reset(ctx["char"])
+        auto.reset(ctx.character)
         ui.notify(f"Saved {target.name}", type="positive")
 
     async def save() -> None:
@@ -394,26 +311,24 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         ⚠ Do not merge the hosted branch into the download branch: a hosted Save
         would then show "Downloading …" and leave the server unchanged.
 
-        ⚠ The destination is `ctx["path"]`, which the session owns. ⚠ Never a
+        ⚠ The destination is `ctx.save_path`, which the session owns. ⚠ Never a
         module-level directory: the server has many players in one process.
         """
         win = _native_window()
-        default_name = persistence.suggested_filename(ctx["char"])
+        default_name = persistence.suggested_filename(ctx.character)
         if hosted:
             _hosted_save()
         elif win is not None:
             chosen = await win.create_file_dialog(
-                _dialog_type("save"), directory=str(ctx["dir"]), save_filename=default_name)
+                _dialog_type("save"), directory=str(ctx.directory), save_filename=default_name)
             if not chosen:                              # cancelled
                 return
             target = Path(chosen if isinstance(chosen, str) else chosen[0])
             try:
-                persistence.save_character(ctx["char"], target,
-                                           custom_dir=ctx["custom_dir"])
+                ctx.save_character_as(target)
             except Exception as ex:                     # noqa: BLE001 - surface write errors
                 ui.notify(f"Save failed: {ex}", type="negative")
                 return
-            ctx["path"], ctx["dir"] = target, target.parent
             ui.notify(f"Saved to {target}", type="positive")
         else:
             _open_browser_save_dialog(default_name)
@@ -429,21 +344,21 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
                           on_click=lambda: _browser_download(name_input.value, dialog)).props(f"color={_pal().button}")
         dialog.open()
 
-    def _download_copy(filename: str) -> None:
+    def _download_copy(filename: str) -> bool:
         """Send the character to the browser as `filename`. Do not change `ctx`.
 
         The hosted "Download a copy" button calls this directly. See
         hosting-state-model.md section 5.1c.
         """
-        ui.download.content(persistence.character_to_json(ctx["char"]).encode("utf-8"), filename)
-        ui.notify(f"Downloading {filename}", type="positive")
+        return saving.download_copy(ctx.character, filename, custom_dir=ctx.custom_dir)
 
     def _browser_download(name: str, dialog) -> None:
-        filename = persistence.normalize_save_filename(name, ctx["char"])
-        _download_copy(filename)
+        filename = persistence.normalize_save_filename(name, ctx.character)
+        if not _download_copy(filename):
+            return
         # ⚠ Desktop only. Here the download IS the save, thus it sets the
         # destination. On a hosted run this line moves the auto-save target.
-        ctx["path"] = ctx["dir"] / filename
+        ctx.save_path = ctx.directory / filename
         dialog.close()
 
     # ---- print / PDF export ----------------------------------------------- #
@@ -452,7 +367,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
     # lets the GM party screen and the render tests reuse it. A button inside it
     # would need one.
     def export_pdf() -> None:
-        default = pdf.suggested_filename(viewmod.build_sheet_view(ruleset, ctx["char"]))
+        default = pdf.suggested_filename(viewmod.build_sheet_view(ruleset, ctx.character))
         with ui.dialog() as dialog, ui.card().classes("gap-2"):
             ui.label("Export character sheet").classes("text-lg font-bold")
             ui.label("A print-ready PDF of the Sheet tab.").classes(
@@ -470,7 +385,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         dialog.open()
 
     async def _do_export(paper: str, name: str, dialog) -> None:
-        view = viewmod.build_sheet_view(ruleset, ctx["char"])
+        view = viewmod.build_sheet_view(ruleset, ctx.character)
         try:
             data = pdf.build_pdf(view, paper=paper or "A4")
         except Exception as ex:                     # noqa: BLE001 - surface render errors
@@ -486,7 +401,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
             ui.notify(f"Downloading {filename}", type="positive")
             return
         chosen = await win.create_file_dialog(
-            _dialog_type("save"), directory=str(ctx["dir"]), save_filename=filename)
+            _dialog_type("save"), directory=str(ctx.directory), save_filename=filename)
         if not chosen:                              # cancelled
             return
         target = Path(chosen if isinstance(chosen, str) else chosen[0])
@@ -505,19 +420,11 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         different table carries its custom Charm definitions, and absorbing them makes
         those Charms resolve. Both load paths pass `absorb_custom=False` to report the
         count."""
-        imported = custom_content.absorb_definitions(loaded, custom_dir=ctx["custom_dir"])
+        imported = ctx.import_homebrew(loaded, ruleset)
         if imported:
-            rules_db.reload_custom_layer(ruleset, ctx["custom_dir"])
             ui.notify(f"Imported {len(imported)} homebrew definition(s) from this save",
                       type="info")
-        ctx["char"] = loaded
-        if path is not None:
-            ctx["path"] = path
-            ctx["dir"] = path.resolve().parent
-        else:
-            # An upload carries no path. It lands in the folder this session owns.
-            ctx["dir"] = ctx["home_dir"]
-            ctx["path"] = ctx["dir"] / persistence.suggested_filename(loaded)
+        ctx.replace_character(loaded, path)
         # ⚠ The new character reads as one large difference. Without this reset the
         # next poll writes it straight back over the file it came from.
         auto.reset(loaded)
@@ -527,7 +434,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
     def do_load(path_str: str, dialog) -> None:
         try:
             loaded = persistence.load_character(path_str, absorb_custom=False,
-                                                custom_dir=ctx["custom_dir"])
+                                                custom_dir=ctx.custom_dir)
         except Exception as ex:                       # noqa: BLE001 - surface any load error to the user
             ui.notify(f"Load failed: {ex}", type="negative")
             return
@@ -546,12 +453,10 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         _apply_loaded(loaded, None, e.file.name)
 
     def new_character(dialog=None) -> None:
-        ctx["char"] = Character(id=new_character_id())
-        ctx["dir"] = ctx["home_dir"]
-        ctx["path"] = ctx["dir"] / persistence.suggested_filename(ctx["char"])
+        ctx.new_character()
         # ⚠ See the reset in `_apply_loaded`. A blank character is a large
         # difference too, and the timer would write it over the previous save.
-        auto.reset(ctx["char"])
+        auto.reset(ctx.character)
         if dialog is not None:
             dialog.close()
         ui.notify("Started a new character", type="positive")
@@ -567,15 +472,15 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         dialog.open()
 
     def _do_unlock() -> None:
-        lifecycle.unlock_chargen(ctx["char"])
+        lifecycle.unlock_chargen(ctx.character)
         ui.notify("Chargen unlocked — editable again.", type="positive")
         select_tab("Edit")
 
     def unlock() -> None:
-        if not ctx["char"].chargen_locked:
+        if not ctx.character.chargen_locked:
             ui.notify("Chargen is not locked.", type="info")
             return
-        warning = viewmod.unlock_warning(ctx["char"])
+        warning = viewmod.unlock_warning(ctx.character)
         if not warning:
             _do_unlock()
             return
@@ -599,7 +504,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         win = _native_window()
         if win is not None:
             chosen = await win.create_file_dialog(
-                _dialog_type("open"), directory=str(ctx["dir"]), allow_multiple=False,
+                _dialog_type("open"), directory=str(ctx.directory), allow_multiple=False,
                 file_types=("Character files (*.json)", "All files (*.*)"))
             if not chosen:                              # cancelled
                 return
@@ -618,7 +523,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
             # then writes to it. See tests/test_hosted_save.py.
             if not hosted:
                 ui.label("…or load by path:").classes("text-xs text-gray-600 mt-2")
-                path_input = ui.input("Path to .character.json", value=str(ctx["path"])) \
+                path_input = ui.input("Path to .character.json", value=str(ctx.save_path)) \
                     .classes("w-96").mark("load-by-path")
             with ui.row():
                 ui.button("Cancel", on_click=dialog.close).props("flat")
@@ -628,8 +533,8 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         dialog.open()
 
     def finish() -> None:
-        errors = [i for i in validate.validate_chargen(ruleset, ctx["char"]) if i.severity == "error"]
-        lifecycle.lock_chargen(ctx["char"], ruleset)
+        errors = [i for i in validate.validate_chargen(ruleset, ctx.character) if i.severity == "error"]
+        lifecycle.lock_chargen(ctx.character, ruleset)
         if errors:
             ui.notify(f"Locked with {len(errors)} unresolved error(s) — see the Sheet", type="warning")
         else:
@@ -647,10 +552,10 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         ui.navigate.to("/gm")
 
     def _stage() -> str:
-        row = ctx.get("row")
+        row = ctx.row if isinstance(ctx, HostedContext) else None
         if row is not None and row.is_copy:
             return "Campaign copy"
-        return "Locked" if ctx["char"].chargen_locked else "Draft"
+        return "Locked" if ctx.character.chargen_locked else "Draft"
 
     with ui.header().classes("items-center justify-between px-4 no-wrap") as header_el:
         # The left side says WHICH character this is. With several characters an
@@ -665,7 +570,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
                 ui.label("›").classes("text-white opacity-70")
             title_label = ui.label().classes("text-lg font-bold text-white truncate")
             title_label.bind_text_from(
-                ctx, "char", backward=lambda c: c.name or "Unnamed character")
+                ctx, "character", backward=lambda c: c.name or "Unnamed character")
             subtitle_label = ui.label().classes("text-xs text-white opacity-80 ml-2")
         with ui.row().classes("items-center gap-2 no-wrap"):
             if home_path is None:
@@ -696,7 +601,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
                     if hosted:
                         # On the desktop, Save is already the download. Section 5.1c.
                         ui.menu_item("Download a copy", on_click=lambda: _download_copy(
-                            persistence.suggested_filename(ctx["char"]))
+                            persistence.suggested_filename(ctx.character))
                         ).mark("top-bar-download")
                     if home_path is None:
                         ui.menu_item("Load…", on_click=open_load).mark("top-bar-load")
@@ -715,16 +620,16 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         pal = _pal()
         header_el.style(f"background:{pal.accent}")
         subtitle_label.set_text(f"{pal.splat_label} · {_stage()}")
-        lock_button.set_visibility(not ctx["char"].chargen_locked)
+        lock_button.set_visibility(not ctx.character.chargen_locked)
         if unlock_button is not None:
-            unlock_button.set_visibility(ctx["char"].chargen_locked)
+            unlock_button.set_visibility(ctx.character.chargen_locked)
         ui.query("body").style(f"background:{pal.bg};color:{pal.ink}")
         # A Charm-Slot splat builds Arrays instead of Combos (p.89), so the tab is
         # relabelled for them. Only the LABEL changes — the tab keeps its "Combos"
         # name, so tab state, visibility and resolve_tab are untouched.
-        if viewmod.has_combos_tab(ruleset, ctx["char"]):
+        if viewmod.has_combos_tab(ruleset, ctx.character):
             tabs["Combos"].props(
-                f'label={"Arrays" if viewmod.uses_arrays(ruleset, ctx["char"]) else "Combos"}')
+                f'label={"Arrays" if viewmod.uses_arrays(ruleset, ctx.character) else "Combos"}')
 
     _ICONS = {"Edit": "edit", "Gear": "inventory_2", "Advantages": "workspace_premium",
               "Charms": "account_tree", "Combos": "bolt",
@@ -750,8 +655,8 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
     def _sync_tabs() -> None:
         """Show the tabs of this character's stage (`visible_tabs`). If the current
         tab is gone, go to its counterpart."""
-        locked = ctx["char"].chargen_locked
-        combos = viewmod.has_combos_tab(ruleset, ctx["char"])
+        locked = ctx.character.chargen_locked
+        combos = viewmod.has_combos_tab(ruleset, ctx.character)
         shown = visible_tabs(locked, combos=combos, custom=has_custom)
         for name, tab in tabs.items():
             tab.set_visibility(name in shown)
@@ -766,8 +671,8 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
     content()
 
 
-def register_pages(ruleset: RuleSet, ctx: dict,
-                   key: Callable[[], str] = session_key) -> SessionRegistry:
+def register_pages(ruleset: RuleSet, ctx: EditorContext,
+                   key: Callable[[], str] = session_key) -> SessionRegistry[EditorContext]:
     """Register the routes of the DESKTOP app: '/' the builder, '/gm' the
     Storyteller's party page. Return the registry of the session contexts.
 
@@ -800,21 +705,21 @@ def register_pages(ruleset: RuleSet, ctx: dict,
     # The adversary templates, loaded once for whichever entry point got here, so
     # neither main() has to remember to. Left alone if a caller (a test) supplied
     # its own catalogue.
-    if not ctx.get("adversary_catalog"):
-        ctx["adversary_catalog"] = rules_db.load_adversary_catalog(_DATA_DIR)
+    if not ctx.adversary_catalog:
+        ctx.adversary_catalog = rules_db.load_adversary_catalog(_DATA_DIR)
 
     sessions = SessionRegistry(factory=session_context_factory(ctx, ruleset=ruleset))
 
     @ui.page("/")
     def index() -> None:
         session_ctx = sessions.ctx_for(key())
-        build_app(session_ctx["ruleset"], session_ctx["char"], session_ctx["path"],
+        build_app(session_ctx.ruleset, session_ctx.character, session_ctx.save_path,
                   ctx=session_ctx)
 
     @ui.page("/gm")
     def party_page() -> None:
         session_ctx = sessions.ctx_for(key())
-        gm_mod.build_gm(session_ctx["ruleset"], session_ctx)
+        gm_mod.build_gm(session_ctx.ruleset, session_ctx)
 
     return sessions
 
@@ -824,11 +729,9 @@ def load(character_path: Path | str | None = None) -> tuple[RuleSet, Character, 
     with none, start on a blank new character whose save lands next to the
     executable (see persistence.default_save_dir). The bundled example is no longer
     auto-loaded — open it via the path argument or the Load dialog."""
-    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
     if character_path:
-        path = Path(character_path)
-        character = persistence.load_character(path)
-        return ruleset, character, path
+        return load_with_rules(Path(character_path), _DATA_DIR)
+    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
     character = Character(id=new_character_id())
     path = persistence.default_save_dir() / persistence.suggested_filename(character)
     return ruleset, character, path

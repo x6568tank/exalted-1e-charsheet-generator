@@ -17,6 +17,7 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 
 from PySide6.QtWidgets import QApplication, QPushButton
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import advancement, lifecycle
 from exalted_builder.ui import view as viewmod
 from exalted_builder.models.character import AbilityName, AttributeName, Character
@@ -24,13 +25,13 @@ from exalted_builder.qt.editor import DotTrack, IdentityPage, TraitsPage, _Favor
 
 
 def _identity(ruleset, character, **kw):
-    return IdentityPage(ruleset, {"char": character},
+    return IdentityPage(ruleset, EditorContext(character),
                         notify=lambda *a, **k: None,
                         on_theme_change=lambda: None, **kw)
 
 
 def _traits(ruleset, character, **kw):
-    return TraitsPage(ruleset, {"char": character},
+    return TraitsPage(ruleset, EditorContext(character),
                       notify=lambda *a, **k: None, **kw)
 
 
@@ -265,8 +266,8 @@ def test_trait_columns_do_not_inherit_the_column_gap_as_row_spacing(ruleset, qtb
     from PySide6.QtWidgets import QVBoxLayout
     from exalted_builder.qt.editor import _ROW_SPACING, _Panel
 
-    page = TraitsPage(ruleset, {"char": Character(id="c.sp", exalt_type="Solar",
-                                                  caste="dawn")})
+    page = TraitsPage(ruleset, EditorContext(Character(id="c.sp", exalt_type="Solar",
+                                                  caste="dawn")))
     qtbot.addWidget(page)
     columns = []
     for card in page.findChildren(_Panel):
@@ -369,7 +370,7 @@ def test_shedding_past_zero_warns_instead_of_raising(qtbot, ruleset):
     engine refusal escape as a crash."""
     warnings = []
     char = _tainted_abyssal(xp=10)
-    page = TraitsPage(ruleset, {"char": char},
+    page = TraitsPage(ruleset, EditorContext(char),
                       notify=lambda text, kind="info": warnings.append((text, kind)))
     qtbot.addWidget(page)
     _button(page, "Shed").click()
@@ -806,7 +807,7 @@ def test_over_picking_a_camp_package_is_refused_and_the_control_snaps_back(qtbot
     warnings = []
     char = _illuminated(ruleset, camp="sequestered-tabernacle", calling="exemplar",
                         abilities={AbilityName.MARTIAL_ARTS: 4})
-    page = IdentityPage(ruleset, {"char": char},
+    page = IdentityPage(ruleset, EditorContext(char),
                         notify=lambda text, kind="info": warnings.append((text, kind)),
                         on_theme_change=lambda: None)
     qtbot.addWidget(page)

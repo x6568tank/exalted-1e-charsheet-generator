@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import custom_content as customs, rules_db
 from exalted_builder.engine import (artifacts as artifactsmod, derive as derivemod,
                                     gear_actions, validate)
@@ -38,7 +39,7 @@ from exalted_builder.ui import view as viewmod
 
 from .catalogue import CatalogueDialog
 from .layout import clear_layout, empty_note
-from .editor import _FilterCombo
+from .trait_widgets import _FilterCombo
 from .theme import MUTED, accent as accent_light
 
 # The issue codes that this tab can correct. ⚠ Put the artifact findings HERE, with the
@@ -82,7 +83,7 @@ class GearPage(QWidget):
     shows a temporary message. `on_change` calls the shell, thus the shell calculates its
     readout bar and its status strip again."""
 
-    def __init__(self, ruleset, ctx, *, notify=None, on_change=None, parent=None):
+    def __init__(self, ruleset, ctx: EditorContext, *, notify=None, on_change=None, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx
@@ -189,7 +190,7 @@ class GearPage(QWidget):
     # ------------------------------------------------------------------ #
 
     def _char(self):
-        return self._ctx["char"]
+        return self._ctx.character
 
     def _pal(self):
         return theme.palette(self._char().exalt_type)

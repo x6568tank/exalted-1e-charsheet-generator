@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import lifecycle
 from exalted_builder.models.character import Character, HouseRules
 from exalted_builder.server import db
@@ -213,7 +214,7 @@ def test_a_deleted_draft_takes_its_tag(tables, store, table) -> None:
 
 @pytest.fixture
 def st(tables, store) -> TableStoryteller:
-    sessions = SessionRegistry(factory=lambda key: {"char": store.load(store.row(key))})
+    sessions = SessionRegistry(factory=lambda key: EditorContext(store.load(store.row(key))))
     return TableStoryteller(tables, store, sessions, TableLog(tables))
 
 

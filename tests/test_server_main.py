@@ -13,6 +13,7 @@ import sys
 
 import pytest
 
+from exalted_builder.editor_context import HostedContext
 from exalted_builder import custom_content, persistence
 from exalted_builder.models.character import Character
 from exalted_builder.server import auth, characters, config, db, main, upload_limit
@@ -35,7 +36,7 @@ def database(tmp_path: Path) -> Path:
 # --------------------------------------------------------------------------- #
 
 
-def _character_ctx(registry, database: Path, root: Path, user_id: int) -> dict:
+def _character_ctx(registry, database: Path, root: Path, user_id: int) -> HostedContext:
     """Make account `user_id` and one character of it. Return the character's context.
 
     The account row goes in by SQL: this file does not need bcrypt."""
@@ -56,10 +57,10 @@ def test_two_accounts_of_the_server_get_two_folders(root: Path, database: Path) 
     alpha = _character_ctx(registry, database, root, 1)
     beta = _character_ctx(registry, database, root, 2)
 
-    assert alpha["home_dir"] != beta["home_dir"], (
-        f"Both accounts save under {alpha['home_dir']}. Every account then writes "
+    assert alpha.home_dir != beta.home_dir, (
+        f"Both accounts save under {alpha.home_dir}. Every account then writes "
         "one folder, under one quota.")
-    assert alpha["path"].parent != beta["path"].parent
+    assert alpha.save_path.parent != beta.save_path.parent
 
 
 def test_the_server_saves_inside_the_session_root(root: Path, database: Path) -> None:
@@ -67,9 +68,9 @@ def test_the_server_saves_inside_the_session_root(root: Path, database: Path) ->
 
     ctx = _character_ctx(registry, database, root, 1)
 
-    assert ctx["path"].is_relative_to(ctx["home_dir"])
-    assert ctx["home_dir"] == root / "user-1", (
-        f"The account folder is {ctx['home_dir']}, not {root / 'user-1'}. The quota "
+    assert ctx.save_path.is_relative_to(ctx.home_dir)
+    assert ctx.home_dir == root / "user-1", (
+        f"The account folder is {ctx.home_dir}, not {root / 'user-1'}. The quota "
         "counts the first folder below the root.")
 
 
@@ -93,7 +94,7 @@ def test_the_hosted_builder_does_not_load_the_default_library(
     custom_content.require_explicit_dir(True)
     try:
         registry = main.build_server(session_root=root, db_path=database)
-        ruleset = _character_ctx(registry, database, root, 1)["ruleset"]
+        ruleset = _character_ctx(registry, database, root, 1).ruleset
     finally:
         custom_content.require_explicit_dir(False)
 
@@ -110,7 +111,7 @@ def test_the_server_reads_the_root_from_the_environment(root: Path, database: Pa
 
     registry = main.build_server()
 
-    assert _character_ctx(registry, database, root, 1)["path"].is_relative_to(root)
+    assert _character_ctx(registry, database, root, 1).save_path.is_relative_to(root)
 
 
 def test_the_server_refuses_to_start_without_a_root(monkeypatch) -> None:

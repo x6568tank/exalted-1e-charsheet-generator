@@ -253,3 +253,30 @@ def test_the_interval_is_a_positive_number(interval) -> None:
     """The exposure to an eviction is one interval. It must be a real debounce and
     not a write per mutation: the dot tracks fire their funnel per click."""
     assert interval >= 1.0
+
+
+def test_save_that_normalizes_the_character_stays_clean() -> None:
+    char = _char()
+    writes = []
+
+    def save(character: Character) -> None:
+        writes.append(character.name)
+        character.name = character.name.strip()
+
+    auto = saving.AutoSave(save, char)
+    char.name = "Edited "
+    assert auto.poll(char)
+    assert not auto.poll(char)
+    assert writes == ["Edited "]
+
+
+def test_download_failure_reports_the_error_and_allows_retry(tmp_path, monkeypatch):
+    notices = []
+    monkeypatch.setattr(saving.ui, "notify", lambda text, type: notices.append((text, type)))
+
+    def refuse(*args):
+        raise OSError("connection lost")
+
+    monkeypatch.setattr(saving.ui.download, "content", refuse)
+    assert not saving.download_copy(_char(), "copy.json", custom_dir=tmp_path)
+    assert notices == [("Download failed: connection lost", "negative")]

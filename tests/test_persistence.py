@@ -240,3 +240,9 @@ def test_published_examples_survive_upgrade_and_resave(stem, tmp_path):
     character = persistence.load_character(original, absorb_custom=False)
     saved = persistence.save_character(character, tmp_path / original.name, embed_custom=False)
     assert persistence.load_character(saved, absorb_custom=False) == character
+
+
+def test_nested_party_cannot_be_silently_loaded_as_a_character():
+    nested = {"id": "party", "members": [{"character": {"id": "second", "members": []}}]}
+    with pytest.raises(ValueError, match="character"):
+        persistence.party_from_json(json.dumps(nested))

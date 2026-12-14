@@ -22,7 +22,7 @@ from pathlib import Path
 
 from nicegui import ui
 
-from .. import persistence, rules_db
+from ..editor_context import load_with_rules
 from ..engine import advancement, combo_actions, costs, validate
 from ..models.character import Character
 from ..models.rules import RuleSet
@@ -381,10 +381,8 @@ def build_combos(ruleset: RuleSet, character: Character, save_fn: SaveFn,
 
 
 def load(character_path: Path | str | None = None) -> tuple[RuleSet, Character, Path]:
-    ruleset = rules_db.load_app_ruleset(_DATA_DIR)
     path = Path(character_path) if character_path else _EXAMPLE
-    character = persistence.load_character(path)
-    return ruleset, character, path
+    return load_with_rules(path, _DATA_DIR)
 
 
 def main() -> None:

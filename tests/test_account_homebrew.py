@@ -33,6 +33,7 @@ from nicegui.testing import User
 
 pytest.importorskip("bcrypt")
 
+from exalted_builder.editor_context import HostedContext
 from exalted_builder import custom_content, rules_db  # noqa: E402
 from exalted_builder.models.character import Weapon  # noqa: E402
 
@@ -58,7 +59,7 @@ def _no_default_library(monkeypatch):
 _ACCOUNTS = iter(f"Player{n}" for n in range(1000))
 
 
-async def _open(create_user) -> tuple[User, dict]:
+async def _open(create_user) -> tuple[User, HostedContext]:
     """Sign up a new account in a new browser and press New character. Return
     the user and the context of the character."""
     user = create_user()
@@ -91,13 +92,13 @@ async def _show_homebrew(user: User) -> None:
     bar.set_value("homebrew")
 
 
-def _author(ctx: dict, name: str) -> str:
+def _author(ctx: HostedContext, name: str) -> str:
     """Write a Charm into the library of `ctx` and merge it. Return its id."""
     charm_id = custom_content.make_id(name)
     custom_content.save_charm(
         {"id": charm_id, "name": name, "category": "melee", "type": "Supplemental",
-         "min_ability": 1, "min_essence": 1}, custom_dir=ctx["custom_dir"])
-    rules_db.reload_custom_layer(ctx["ruleset"], ctx["custom_dir"])
+         "min_ability": 1, "min_essence": 1}, custom_dir=ctx.custom_dir)
+    rules_db.reload_custom_layer(ctx.ruleset, ctx.custom_dir)
     return charm_id
 
 
@@ -106,9 +107,9 @@ def _author(ctx: dict, name: str) -> str:
 async def test_the_library_is_in_the_account_folder(create_user) -> None:
     _, ctx = await _open(create_user)
 
-    assert ctx["custom_dir"] == ctx["home_dir"] / "custom"
-    assert ctx["path"].is_relative_to(ctx["home_dir"])
-    assert ctx["custom_dir"].is_relative_to(state.ROOT), (
+    assert ctx.custom_dir == ctx.home_dir / "custom"
+    assert ctx.save_path.is_relative_to(ctx.home_dir)
+    assert ctx.custom_dir.is_relative_to(state.ROOT), (
         "The library is outside the session root, thus outside the quota.")
 
 
@@ -127,8 +128,8 @@ async def test_the_homebrew_tab_shows_the_accounts_own_homebrew_only(create_user
     await _show_homebrew(user_b)
     await user_b.should_see("Custom content")
     await user_b.should_not_see("Alpha Only Strike")
-    assert charm_id in ctx_a["ruleset"].charms
-    assert charm_id not in ctx_b["ruleset"].charms
+    assert charm_id in ctx_a.ruleset.charms
+    assert charm_id not in ctx_b.ruleset.charms
 
 
 @pytest.mark.asyncio
@@ -138,12 +139,12 @@ async def test_a_hosted_save_carries_the_accounts_homebrew(create_user) -> None:
     reads the default library raises under the switch, and no file appears."""
     user, ctx = await _open(create_user)
     charm_id = _author(ctx, "Carried Strike")
-    ctx["char"].charms.append(charm_id)
+    ctx.character.charms.append(charm_id)
 
     user.find("top-bar-save").click()
     await user.should_see("Saved")
 
-    saved = ctx["path"].read_text()
+    saved = ctx.save_path.read_text()
     assert charm_id in saved and "custom_definitions" in saved
 
 
@@ -151,7 +152,7 @@ async def test_a_hosted_save_carries_the_accounts_homebrew(create_user) -> None:
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_save_to_my_library_writes_to_the_account(create_user) -> None:
     user, ctx = await _open(create_user)
-    ctx["char"].weapons.append(Weapon(name="Account Blade", accuracy=1, damage=3))
+    ctx.character.weapons.append(Weapon(name="Account Blade", accuracy=1, damage=3))
     _show_tab(user, "Gear")
     await user.should_see("Weapons")
 
@@ -161,9 +162,9 @@ async def test_save_to_my_library_writes_to_the_account(create_user) -> None:
                           "listener_id": list(button._event_listeners)[0], "args": {}})
     await user.should_see("to your library")
 
-    rows = custom_content.library_gear("weapons", ctx["custom_dir"])
+    rows = custom_content.library_gear("weapons", ctx.custom_dir)
     assert [r["name"] for r in rows] == ["Account Blade"]
-    assert any(w.name == "Account Blade" for w in ctx["ruleset"].weapon_catalog.values())
+    assert any(w.name == "Account Blade" for w in ctx.ruleset.weapon_catalog.values())
 
 
 # --------------------------------------------------------------------------- #
@@ -231,7 +232,7 @@ def test_the_static_check_finds_a_call_with_no_folder() -> None:
     source = ("def page(ctx):\n"
               "    persistence.save_character(c, p)\n"
               "    rules_db.reload_custom_layer(rs)\n"
-              "    rules_db.reload_custom_layer(rs, ctx['custom_dir'])\n"
+              "    rules_db.reload_custom_layer(rs, ctx.custom_dir)\n"
               "def main():\n"
               "    persistence.load_character(p)\n")
 

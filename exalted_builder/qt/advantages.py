@@ -25,25 +25,48 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QSplitter, QTabWidget,
-    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QSplitter,
+    QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
-from exalted_builder.engine import (advancement, artifacts as artifactsmod,
-                                    costs as costsmod, derive as derivemod,
-                                    merits as meritsmod, validate)
-from exalted_builder.models.character import (BackgroundEntry, FetterEntry,
-                                              HearthstoneEntry, MeritFlawPurchase,
-                                              PassionEntry)
+from exalted_builder.editor_context import EditorContext
+from exalted_builder.engine import advancement, validate
+from exalted_builder.engine import artifacts as artifactsmod
+from exalted_builder.engine import costs as costsmod
+from exalted_builder.engine import derive as derivemod
+from exalted_builder.engine import merits as meritsmod
+from exalted_builder.models.character import (
+    BackgroundEntry,
+    FetterEntry,
+    HearthstoneEntry,
+    MeritFlawPurchase,
+    PassionEntry,
+)
 from exalted_builder.models.rules import VirtueName
 from exalted_builder.ui import theme
 from exalted_builder.ui import view as viewmod
 
 from .catalogue import CatalogueDialog, open_catalogue
 from .layout import clear_layout, empty_note
-from .editor import DotTrack, _FilterCombo
-from .theme import MUTED, accent as accent_light
+from .merit_controls import MeritControls, muted_label
+from .theme import MUTED
+from .theme import accent as accent_light
+from .trait_widgets import DotTrack, _FilterCombo
 
 # The issue codes that this tab can correct. The readout bar of the shell reports the full
 # list. A second copy of that list here makes both readouts difficult to read. The artifact
@@ -102,10 +125,11 @@ class AdvantagesPage(QWidget):
     a temporary message. `on_change` calls the shell, thus the shell calculates its readout
     bar and its status strip again."""
 
-    def __init__(self, ruleset, ctx, *, notify=None, on_change=None, parent=None):
+    def __init__(self, ruleset, ctx: EditorContext, *, notify=None, on_change=None, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx
+        self._merits = MeritControls(ruleset, ctx)
         self._notify = notify or (lambda text, kind="info": None)
         self._on_change = on_change
         # The in-play purchase that waits. ⚠ Nothing is bought until the user clicks Gain.
@@ -189,7 +213,7 @@ class AdvantagesPage(QWidget):
     # ------------------------------------------------------------------ #
 
     def _char(self):
-        return self._ctx["char"]
+        return self._ctx.character
 
     def _locked(self) -> bool:
         return self._char().chargen_locked
@@ -331,12 +355,6 @@ class AdvantagesPage(QWidget):
             return False
         return True
 
-    def _muted(self, text: str, *, italic: bool = False) -> QLabel:
-        label = QLabel(text)
-        label.setWordWrap(True)
-        label.setStyleSheet(f"color:{MUTED};" + (" font-style:italic;" if italic else ""))
-        return label
-
     def _warn(self, text: str) -> QLabel:
         label = QLabel(text)
         label.setWordWrap(True)
@@ -391,10 +409,10 @@ class AdvantagesPage(QWidget):
             # In play, the story changes a Background: a Manse falls, or a character makes
             # an Ally. The user does not spend XP. Thus the current value is editable, it
             # costs nothing, and it adds no log row.
-            notes.addWidget(self._muted("Free in play — the story gives and takes "
+            notes.addWidget(muted_label("Free in play — the story gives and takes "
                                         "these; no XP, no log row."))
         else:
-            notes.addWidget(self._muted(
+            notes.addWidget(muted_label(
                 f"{validate.background_dots_budget(b, char)} dots to spend; "
                 f"≤{b.background_cap_pre_bp} in any one before bonus points."))
         catalog = self._bg_catalog()
@@ -418,7 +436,7 @@ class AdvantagesPage(QWidget):
         ruleset, char = self._ruleset, self._char()
         if not ruleset.merits_flaws:
             # decision 0011: the file is optional.
-            notes.addWidget(self._muted("This rule set ships no Merits or Flaws."))
+            notes.addWidget(muted_label("This rule set ships no Merits or Flaws."))
             return
         eff = meritsmod.merits_and_flaws_calc(ruleset, char)
         if self._locked():
@@ -444,7 +462,7 @@ class AdvantagesPage(QWidget):
             names = ", ".join(sorted(ruleset.merits_flaws[m].name
                                      for m in eff.granted_merits
                                      if m in ruleset.merits_flaws))
-            notes.addWidget(self._muted(f"Granted free by another Merit: {names}",
+            notes.addWidget(muted_label(f"Granted free by another Merit: {names}",
                                         italic=True))
 
     def _play_merit_notes(self, notes, eff) -> None:
@@ -453,19 +471,19 @@ class AdvantagesPage(QWidget):
         if method != "experience":
             # Under the other two methods, a change "does not cost or reward", and it
             # belongs to chargen. Show that text. Do not offer buttons that all show 0 XP.
-            notes.addWidget(self._muted(viewmod.merit_method_note(method)))
+            notes.addWidget(muted_label(viewmod.merit_method_note(method)))
             return
-        notes.addWidget(self._muted(viewmod.MERIT_EXPERIENCE_PRICING_NOTE))
+        notes.addWidget(muted_label(viewmod.MERIT_EXPERIENCE_PRICING_NOTE))
         # The limit on p.17 also applies in play. Here it reduces the XP AWARD, not a
         # bonus-point grant. A Flaw above the limit pays for its legal part only. ⚠ Show the
         # remaining room before the purchase. An award that is smaller than the table gives,
         # with no message, is the worse failure.
         text, warn = viewmod.flaw_room_note(eff.flaw_points_raw)
-        notes.addWidget(self._warn(text) if warn else self._muted(text))
+        notes.addWidget(self._warn(text) if warn else muted_label(text))
 
     def _fill_fetters_passions(self, table, notes, b) -> None:
         char = self._char()
-        notes.addWidget(self._muted(
+        notes.addWidget(muted_label(
             "Passion dots are a LIVE DERIVATION of the Virtues (E:Ab p.283) — never "
             "bought with bonus points or XP, on either side of the lock."))
         if self._has_fetters():
@@ -546,7 +564,7 @@ class AdvantagesPage(QWidget):
         item = None if table is None else table.currentItem()
         if item is None or self._selected is None:
             self.detail_title.setText("")
-            self._detail_lay.addWidget(self._muted(
+            self._detail_lay.addWidget(muted_label(
                 "Select an entry to edit it, or add one from the toolbar."))
             self._detail_lay.addStretch(1)
             return
@@ -629,7 +647,7 @@ class AdvantagesPage(QWidget):
         combo.setCurrentText(bg.name)
         self._labelled(lay, "Background", combo)
 
-        rung = self._muted("", italic=True)
+        rung = muted_label("", italic=True)
         stones_sync = [None]
 
         def sync() -> None:
@@ -711,7 +729,7 @@ class AdvantagesPage(QWidget):
 
         text = descriptions.get(bg.name, "")
         if text:
-            lay.addWidget(self._muted(text))
+            lay.addWidget(muted_label(text))
         lay.addWidget(rung)
         ladder = viewmod.background_ladder(catalog, bg.name)
         if ladder:
@@ -882,7 +900,7 @@ class AdvantagesPage(QWidget):
                 lay.addWidget(self._warn("A Flaw this character holds bars this "
                                          "Background entirely."))
             else:
-                lay.addWidget(self._muted(f"Highest this character may take: {cap}"))
+                lay.addWidget(muted_label(f"Highest this character may take: {cap}"))
 
         def confirm(key) -> tuple[str, bool]:
             if self._bg_cap_for(b, key) == 0:
@@ -959,37 +977,6 @@ class AdvantagesPage(QWidget):
     # offers. No control sets `_mf_filter`, thus `_mf_matches` accepts every entry. A dialog
     # that filters itself needs that behaviour.
 
-    def _merit_rules_text(self, lay, definition, *, with_description: bool = True) -> None:
-        """The printed cost line, the restrictions, the requirements and the rules text
-        below a row. ⚠ Always show the cost line. The engine cannot price some qualifiers,
-        for example a rate for each caste or a relative rate. Thus the Storyteller must read
-        what the book states.
-
-        `with_description=False` removes the rules text at the end. The catalogue dialog
-        uses that form, because its detail pane already shows the same text in full. ⚠ The
-        same text two times, one copy scrollable and one copy cut, is a defect. The cost
-        line, the restriction line and the requires line are NOT in the detail pane, thus
-        they stay."""
-        if definition.cost_note:
-            lay.addWidget(self._muted(definition.cost_note))
-        if definition.exalt_types:
-            lay.addWidget(self._muted("Restricted to: " + ", ".join(definition.exalt_types),
-                                      italic=True))
-        # The requirements of the entry. Thus the user reads them BEFORE the issues panel
-        # reports a failure. ⚠ `ui/view/` builds this text. Thus the two shells state the
-        # same requirements. Both shells omitted `prerequisites` when each built its own.
-        wants = viewmod.merit_requirement_line(
-            self._ruleset, definition,
-            meritsmod.merits_and_flaws_calc(self._ruleset, self._char()))
-        if wants:
-            lay.addWidget(self._muted("Requires: " + wants, italic=True))
-        if with_description and definition.description:
-            # ⚠ Show the WHOLE text. Do not cut it. This detail pane is a scrolling half of
-            # a splitter, and the Backgrounds pane next to it prints its description in
-            # full. A cut rules text with the rest in a TOOLTIP reads as a defect (human's
-            # ruling).
-            lay.addWidget(self._muted(" ".join(definition.description.split())))
-
     # ------------------------------------------------------------------ #
     # Merits & Flaws — chargen
     # ------------------------------------------------------------------ #
@@ -1005,7 +992,7 @@ class AdvantagesPage(QWidget):
         line = f"−{spent} bonus points spent"
         if eff.bonus_point_grant:
             line += f", +{eff.bonus_point_grant} granted by Flaws"
-        notes.addWidget(self._muted(line))
+        notes.addWidget(muted_label(line))
         # "Characters with more than 10 points of Flaws receive no bonus points for the
         # excess" (PG p.17). ⚠ Show this line when the limit applies. The grant above is the
         # LIMITED number. A user who took 13 points and reads "+10" cannot identify the
@@ -1020,7 +1007,7 @@ class AdvantagesPage(QWidget):
                                      for m in eff.narrative_only
                                      if m in ruleset.merits_flaws))
             if names:
-                notes.addWidget(self._muted(
+                notes.addWidget(muted_label(
                     f"Narrative only in this build: {names}.", italic=True))
 
     def _merit_editor(self, lay, mp, idx, b) -> None:
@@ -1044,7 +1031,7 @@ class AdvantagesPage(QWidget):
         # ⚠ An EMPTY `merit_id` identifies this row. Never test `custom_name` for a value.
         # The name input below writes that field on each keystroke.
         if not mp.merit_id:
-            lay.addWidget(self._muted("Custom Merit / Flaw — narrative only."))
+            lay.addWidget(muted_label("Custom Merit / Flaw — narrative only."))
             name = QLineEdit(mp.custom_name)
             name.textChanged.connect(
                 lambda t, mp=mp: (setattr(mp, "custom_name", t),
@@ -1077,7 +1064,7 @@ class AdvantagesPage(QWidget):
             self._mf_rows.append((combo, mp))
 
         if definition is None:
-            lay.addWidget(self._muted(
+            lay.addWidget(muted_label(
                 "Not in the rule set — the data that defined it is missing."))
             if not locked:
                 self._delete_button(lay, lambda idx=idx: self._remove_merit(idx))
@@ -1097,7 +1084,7 @@ class AdvantagesPage(QWidget):
                 self._labelled(lay, "Arena", QLabel(mp.arena))
             if mp.detail:
                 self._labelled(lay, "Applies to", QLabel(mp.detail))
-            self._merit_rules_text(lay, definition)
+            self._merits.rules_text(lay, definition)
             return
 
         # The side that the user selected for an entry with two sides. ⚠ Do not select a
@@ -1230,7 +1217,7 @@ class AdvantagesPage(QWidget):
                                   self._refresh_selected_row(), self._changed()))
             self._labelled(lay, "Note", note)
         self._delete_button(lay, lambda idx=idx: self._remove_merit(idx))
-        self._merit_rules_text(lay, definition)
+        self._merits.rules_text(lay, definition)
 
     def _set_merit(self, mp, merit_id: str) -> None:
         # ⚠ A change to the entry clears every value of the old entry. The side, the tier,
@@ -1277,18 +1264,18 @@ class AdvantagesPage(QWidget):
             self._pending_mf.update(
                 id=key, taken_as="", points=0, detail="",
                 tier=viewmod.default_merit_tier(definition, char.exalt_type, char.caste))
-            self._mf_purchase_block(
+            self._merits.purchase_block(
                 definition, lay, self._pending_mf,
                 on_sync=lambda: _resync(holder))
-            self._merit_rules_text(lay, definition, with_description=False)
+            self._merits.rules_text(lay, definition, with_description=False)
 
         def confirm(key) -> tuple[str, bool]:
             definition = self._ruleset.merits_flaws.get(key)
             if definition is None:
                 return "Take", False
-            if self._mf_side_needed(definition, self._pending_mf):
+            if self._merits.side_needed(definition, self._pending_mf):
                 return "Choose Merit or Flaw first", False
-            points, _xp = self._mf_price(definition, self._pending_mf)
+            points, _xp = self._merits.price(definition, self._pending_mf)
             return f"Take ({points} points)", True
 
         dialog = CatalogueDialog(
@@ -1361,18 +1348,18 @@ class AdvantagesPage(QWidget):
             # error. `_set_merit` clears its values for the same reason.
             self._gain.clear()
             self._gain.update(id=key, taken_as="", tier="", points=0, detail="")
-            self._mf_purchase_block(
+            self._merits.purchase_block(
                 definition, lay, self._gain,
                 on_sync=lambda: _resync(holder))
-            self._merit_rules_text(lay, definition, with_description=False)
+            self._merits.rules_text(lay, definition, with_description=False)
 
         def confirm(key) -> tuple[str, bool]:
             definition = self._ruleset.merits_flaws.get(key)
             if definition is None:
                 return "Gain", False
-            if self._mf_side_needed(definition, self._gain):
+            if self._merits.side_needed(definition, self._gain):
                 return "Choose Merit or Flaw first", False
-            _points, xp = self._mf_price(definition, self._gain)
+            _points, xp = self._merits.price(definition, self._gain)
             side = self._gain.get("taken_as") or definition.kind
             return (f"Gain — pays {xp} XP" if side == "flaw"
                     else f"Gain for {xp} XP"), True
@@ -1396,7 +1383,7 @@ class AdvantagesPage(QWidget):
         dialog = QDialog(self)
         dialog.setWindowTitle("Custom Merit / Flaw")
         lay = QVBoxLayout(dialog)
-        lay.addWidget(self._muted(viewmod.CUSTOM_MERIT_NOTE))
+        lay.addWidget(muted_label(viewmod.CUSTOM_MERIT_NOTE))
         name = QLineEdit()
         name.setPlaceholderText("name (e.g. a bloodline trait)")
         lay.addWidget(name)
@@ -1420,141 +1407,6 @@ class AdvantagesPage(QWidget):
         cancel.clicked.connect(dialog.reject)
         lay.addWidget(cancel)
         dialog.exec()
-
-    # ------------------------------------------------------------------ #
-    # the shared Merit/Flaw purchase controls
-    # ------------------------------------------------------------------ #
-
-    def _mf_price(self, definition, state) -> tuple[int, int]:
-        """Input: a definition and a pending-purchase `state` dict. Output:
-        `(points, xp)` for that entry at the selected tier / point value / side."""
-        char = self._char()
-        price = validate.merit_points(
-            definition,
-            MeritFlawPurchase(merit_id=definition.id, tier=state.get("tier", ""),
-                              points=state.get("points", 0),
-                              taken_as=state.get("taken_as", ""),
-                              detail=state.get("detail", "")),
-            char.exalt_type, char.caste)
-        xp = price * self._ruleset.xp_costs_for(char.exalt_type).new_merit_bp_multiplier
-        return price, xp
-
-    def _mf_side_needed(self, definition, state) -> bool:
-        """True when the entry has two sides and the user has selected no side. ⚠ The side
-        makes the transaction a cost or a grant. Thus a purchase in this state is not fully
-        specified, and the program must refuse it."""
-        return definition.kind == "either" and not state.get("taken_as")
-
-    def _mf_purchase_block(self, definition, lay, state, on_sync=None):
-        """Build the entry-specific purchase controls into `lay`, driving the mutable
-        `state` dict (taken_as / tier / points / detail). Input: the definition, a
-        layout, the state, and an optional callback fired after each change. Output:
-        a `sync()` callable that refreshes the banner and the price line from `state`.
-
-        ⚠ `sync()` writes the text IN PLACE. It never rebuilds a widget. The controls call
-        it from their own change signals. A delete of a widget inside its own handler causes
-        a Qt crash.
-
-        The in-play card and the catalogue dialog both use this function. Thus the two
-        surfaces always give the same price for the same purchase.
-        """
-        char = self._char()
-        head = QHBoxLayout()
-        name = QLabel(definition.name)
-        name.setStyleSheet("font-weight:600;")
-        head.addWidget(name)
-        head.addWidget(self._muted(definition.cost_note or ""))
-        head.addStretch(1)
-        lay.addLayout(head)
-
-        banner = QLabel("")
-        banner.setWordWrap(True)
-        lay.addWidget(banner)
-        price_line = self._muted("")
-        controls = QHBoxLayout()
-
-        def sync() -> None:
-            # For an entry with two sides, the selected side decides if the transaction is a
-            # cost or a grant. Thus it also sets this text. ⚠ With no side selected, the text
-            # says so. It must not show the Merit side.
-            effective = (state.get("taken_as", "") if definition.kind == "either"
-                         else definition.kind)
-            banner.setText(viewmod.merit_side_label(effective))
-            banner.setStyleSheet("font-weight:600; color:%s;" % (
-                "#4ade80" if effective == "flaw"
-                else "#d19a3a" if effective == "merit" else "#f87171"))
-            points, xp = self._mf_price(definition, state)
-            price_line.setText(f"At the selected tier: {points} points = {xp} XP")
-            if on_sync is not None:
-                on_sync()
-
-        if definition.kind == "either":
-            controls.addWidget(QLabel("Take it"))
-            side = QComboBox()
-            side.addItem("", "")
-            side.addItem("as Merit", "merit")
-            side.addItem("as Flaw", "flaw")
-            side.setCurrentIndex(max(0, side.findData(state.get("taken_as", ""))))
-            side.currentIndexChanged.connect(
-                lambda _i, s=side: (state.update(taken_as=s.currentData() or ""), sync()))
-            controls.addWidget(side)
-        # The value controls. They read the entry, and they are the set that chargen offers.
-        # ⚠ Do not use one free-text box for two purposes: a tier key for a menu-priced
-        # entry, and a point value for a variable-cost entry. That shape caused a defect in
-        # the splat filter.
-        if definition.cost_options:
-            opts = validate.merit_cost_options(definition, char.exalt_type, char.caste)
-            tiers = validate.merit_tiers_available(definition, char.exalt_type, char.caste)
-            controls.addWidget(QLabel("Oath" if meritsmod.uses_arena(definition)
-                                      else "Buying"))
-            tier = QComboBox()
-            for key, value in opts.items():
-                if key in tiers:
-                    tier.addItem(f"{viewmod.merit_tier_label(key)} ({value})", key)
-            tier.setCurrentIndex(max(0, tier.findData(state.get("tier") or "")))
-            state["tier"] = tier.currentData() or ""
-            tier.currentIndexChanged.connect(
-                lambda _i, t=tier: (state.update(tier=t.currentData() or ""), sync()))
-            controls.addWidget(tier)
-        elif definition.variable_cost:
-            # ⚠ A variable-cost entry STARTS AT ONE. It never starts at zero (human's
-            # ruling). At zero, its price is nothing. A confirm then adds a row that costs
-            # nothing and gives nothing, and the purchase appears to succeed. ⚠ Write the
-            # start value into `state` and into the spin box. The confirm button prices
-            # `state`, not the widget.
-            rate = meritsmod.forfeit_rate(definition)
-            spin = QSpinBox()
-            spin.setRange(0, 20)
-            if rate:
-                controls.addWidget(QLabel(
-                    f"{meritsmod.forfeit_trait_label(definition)} dots"))
-                dots = (state.get("points", 0) // rate) or 1
-                state["points"] = dots * rate
-                spin.setValue(dots)
-                spin.valueChanged.connect(
-                    lambda v, r=rate: (state.update(points=v * r), sync()))
-            else:
-                controls.addWidget(QLabel("Points"))
-                state["points"] = state.get("points", 0) or 1
-                spin.setValue(state["points"])
-                spin.valueChanged.connect(lambda v: (state.update(points=v), sync()))
-            controls.addWidget(spin)
-        choices = meritsmod.detail_choices(definition)
-        if choices:
-            controls.addWidget(QLabel("Applies to"))
-            detail = QComboBox()
-            detail.addItem("", "")
-            for c in choices:
-                detail.addItem(c, c)
-            detail.setCurrentIndex(max(0, detail.findData(state.get("detail") or "")))
-            detail.currentIndexChanged.connect(
-                lambda _i, d=detail: (state.update(detail=d.currentData() or ""), sync()))
-            controls.addWidget(detail)
-        controls.addStretch(1)
-        lay.addLayout(controls)
-        lay.addWidget(price_line)
-        sync()
-        return sync
 
     def _gain_mf(self) -> None:
         """Gain a Merit or a Flaw in play. ⚠ The ENTRY decides the side of the transaction.

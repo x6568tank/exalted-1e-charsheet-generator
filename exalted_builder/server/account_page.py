@@ -8,6 +8,7 @@ to the login page first.
 
 from __future__ import annotations
 
+from exalted_builder.editor_context import HostedContext
 from pathlib import Path
 from urllib.parse import quote
 
@@ -59,7 +60,7 @@ async def _password_ok(db_path: Path, user_id: int, throttle: LoginThrottle,
 
 
 def register_account_page(db_path: Path, characters: CharacterStore, tables: TableStore,
-                          sessions: SessionRegistry, throttle: LoginThrottle) -> None:
+                          sessions: SessionRegistry[HostedContext], throttle: LoginThrottle) -> None:
     """Register `/account` against the database at `db_path`.
 
     `sessions` is the character registry. The delete stops the open pages of the

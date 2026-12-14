@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import advancement, combo_actions, costs, validate
 from exalted_builder.ui import theme
 from exalted_builder.ui import view as viewmod
@@ -60,7 +61,7 @@ class CombosPage(QWidget):
     temporary message. `on_change` calls the owning page, thus that page and the shell
     calculate their readouts again."""
 
-    def __init__(self, ruleset, ctx, *, notify=None, on_change=None, parent=None):
+    def __init__(self, ruleset, ctx: EditorContext, *, notify=None, on_change=None, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx
@@ -146,7 +147,7 @@ class CombosPage(QWidget):
     # ------------------------------------------------------------------ #
 
     def _char(self):
-        return self._ctx["char"]
+        return self._ctx.character
 
     def _accent(self) -> str:
         return accent_light(theme.palette(self._char().exalt_type))

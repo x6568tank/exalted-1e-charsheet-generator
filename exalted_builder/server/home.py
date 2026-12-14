@@ -33,13 +33,13 @@ from collections.abc import Callable
 
 from nicegui import ui
 
-from .. import custom_content, persistence
+from ..editor_context import HostedContext
+from .. import persistence
 from ..engine import lifecycle
 from ..engine.house_rule_actions import apply_table_rules
 from ..models.character import Character, new_character_id
-from ..models.party import Party
 from ..ui import app as sheet_app
-from ..ui import builder, theme, upload_check
+from ..ui import builder, saving, theme, upload_check
 from ..ui.assets import cytoscape_head_html
 from ..ui import custom as custom_mod
 from ..ui import view as viewmod
@@ -75,7 +75,7 @@ def import_character(store: CharacterStore, rulesets: Rulesets, user_id: int,
     """
     character = persistence.character_from_json(text)
     custom_dir = store.custom_dir(user_id)
-    added = custom_content.absorb_definitions(character, custom_dir=custom_dir)
+    added = persistence.absorb_definitions(character, custom_dir=custom_dir)
     if added:
         rulesets.reload_account(user_id)
     return store.create(user_id, character), added
@@ -84,7 +84,7 @@ def import_character(store: CharacterStore, rulesets: Rulesets, user_id: int,
 def register_character_pages(store: CharacterStore, rulesets: Rulesets,
                              current_user_id: Callable[[], int | None],
                              adversary_catalog: dict,
-                             tables: TableStore) -> SessionRegistry:
+                             tables: TableStore) -> SessionRegistry[HostedContext]:
     """Register `/home` and `/character/<id>`. Return the registry of the contexts.
 
     `rulesets` gives the RuleSet of each character. `current_user_id` returns the
@@ -93,21 +93,15 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
     `/home`.
     """
 
-    def bindings(row: CharacterRow) -> dict:
-        """Return the context values that follow the campaign of `row`.
+    def rebind(ctx: HostedContext, row: CharacterRow) -> None:
+        """Keep the live character when campaign membership changes."""
+        ctx.ruleset = rulesets.for_row(row)
+        ctx.custom_dir = store.homebrew_dir(row)
+        ctx.library_dir = None if row.table_id else store.custom_dir(row.owner_id)
+        ctx.row = row
+        ctx.binding = (row.table_id, tables.draft_table(row.id))
 
-        "custom_dir" is the folder from which a save copies the homebrew.
-        "library_dir" is the library that the Gear tab writes, and a campaign copy
-        has none: its homebrew comes through the Storyteller. "binding" records the
-        campaign and the draft tag that the values agree with.
-        """
-        return {"row": row,
-                "binding": (row.table_id, tables.draft_table(row.id)),
-                "custom_dir": store.homebrew_dir(row),
-                "library_dir": None if row.table_id else store.custom_dir(row.owner_id),
-                "ruleset": rulesets.for_row(row)}
-
-    def factory(character_id: str) -> dict:
+    def factory(character_id: str) -> HostedContext:
         row = store.row(character_id)
         if row is None:
             raise KeyError(character_id)
@@ -125,15 +119,17 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
                     store.save(row, character)
                 except (QuotaExceeded, OSError):
                     pass
-        return {"char": character, "path": path, "dir": path.parent,
-                "home_dir": store.account_dir(row.owner_id),
-                "reload_library": lambda: rulesets.reload_account(row.owner_id),
-                "party": Party(id="party.new"), "party_path": None, "member": None,
-                "adversary_catalog": adversary_catalog, **bindings(row)}
+        return HostedContext(
+            character, path, home_dir=store.account_dir(row.owner_id),
+            reload_library=lambda: rulesets.reload_account(row.owner_id),
+            adversary_catalog=adversary_catalog, row=row,
+            binding=(row.table_id, tables.draft_table(row.id)),
+            custom_dir=store.homebrew_dir(row), ruleset=rulesets.for_row(row),
+            library_dir=None if row.table_id else store.custom_dir(row.owner_id))
 
-    def invalidate(key: str, ctx: dict) -> None:
+    def invalidate(key: str, ctx: HostedContext) -> None:
         # A queued save from an old page must never overwrite a newer context.
-        ctx["path"] = None
+        ctx.save_path = None
 
     sessions = SessionRegistry(factory=factory, on_evict=invalidate)
 
@@ -154,10 +150,10 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
         ctx = sessions.ctx_for(row.id)
         # ⚠ A leave, a remove, a campaign delete or a sent draft changes the row
         # after the context exists. Update the context in place: an open page and
-        # the table view hold this dict and its Character.
-        if ctx["binding"] != (row.table_id, tables.draft_table(row.id)):
-            ctx.update(bindings(row))
-        if not row.is_copy and ctx["char"].chargen_locked:
+        # the table view hold this context and its Character.
+        if ctx.binding != (row.table_id, tables.draft_table(row.id)):
+            rebind(ctx, row)
+        if not row.is_copy and ctx.character.chargen_locked:
             _build_base(store, sessions, row, ctx, user_id)
             ui.context.client.on_delete(sessions.pin(row.id))
             return
@@ -170,7 +166,7 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
             if sessions.peek(row.id) is not ctx:
                 ui.notify("This character is no longer open. Reload the page.", type="warning")
                 return
-            store.save(row, ctx["char"])
+            store.save(row, ctx.character)
             if draft_table is not None:
                 try:
                     request = tables.send_draft(user_id, row.id)
@@ -184,8 +180,8 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
             ui.navigate.to(character_url(row.id))
 
         # The page holds work in progress, thus the wiki opens in a new tab.
-        drawer = chrome.nav_drawer(theme.palette(ctx["char"].exalt_type), live=True)
-        builder.build_app(ctx["ruleset"], ctx["char"], ctx["path"], ctx=ctx, hosted=True,
+        drawer = chrome.nav_drawer(theme.palette(ctx.character.exalt_type), live=True)
+        builder.build_app(ctx.ruleset, ctx.character, ctx.save_path, ctx=ctx, hosted=True,
                           home_path=HOME_PATH,
                           top_bar_menu=lambda: chrome.menu_button(drawer),
                           on_lock=None if row.is_copy else after_lock,
@@ -212,7 +208,7 @@ def _not_found() -> None:
 
 
 def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
-                sessions: SessionRegistry, user_id: int) -> None:
+                sessions: SessionRegistry[HostedContext], user_id: int) -> None:
     pal = site.site_palette()
     # The Homebrew tab draws a Charm tree.
     ui.add_head_html(cytoscape_head_html())
@@ -382,24 +378,24 @@ def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
         listing()
 
 
-def _delete(store: CharacterStore, sessions: SessionRegistry, user_id: int,
+def _delete(store: CharacterStore, sessions: SessionRegistry[HostedContext], user_id: int,
             row: CharacterRow) -> None:
     """Delete the character, and stop an open page of it from writing its file again.
 
     ⚠ A page that is still open holds the context, and its auto-save writes to
-    `ctx["path"]`. Without the None, that write makes the file again, with no row.
+    `ctx.save_path`. Without the None, that write makes the file again, with no row.
     The page then reports that the auto-save failed."""
     if row.id in sessions:
-        sessions.ctx_for(row.id)["path"] = None
+        sessions.ctx_for(row.id).save_path = None
         sessions.discard(row.id)
     store.delete(user_id, row.id)
 
 
-def _build_base(store: CharacterStore, sessions: SessionRegistry, row: CharacterRow,
-                ctx: dict, user_id: int) -> None:
+def _build_base(store: CharacterStore, sessions: SessionRegistry[HostedContext], row: CharacterRow,
+                ctx: HostedContext, user_id: int) -> None:
     """The read-only page of a locked base (section 9.2). A base takes no XP."""
-    character = ctx["char"]
-    ruleset = ctx["ruleset"]
+    character = ctx.character
+    ruleset = ctx.ruleset
     pal = theme.palette(character.exalt_type)
 
     def unlock() -> None:
@@ -419,8 +415,8 @@ def _build_base(store: CharacterStore, sessions: SessionRegistry, row: Character
         ui.navigate.to(character_url(copy.id))
 
     def download() -> None:
-        ui.download.content(persistence.character_to_json(character).encode("utf-8"),
-                            persistence.suggested_filename(character))
+        saving.download_copy(character, persistence.suggested_filename(character),
+                             custom_dir=ctx.custom_dir)
 
     with chrome.header(pal, f"Exalted 1e — {pal.splat_label} Base"):
         chrome.home_button()

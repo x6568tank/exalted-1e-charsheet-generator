@@ -141,11 +141,30 @@ directions; and no function in `engine/` may read a name it never binds.
 
 ### `persistence.py` — save files (an edge)
 
-Load/save a `Character` or a `Party` as JSON, written atomically (temp file +
-`os.replace`) so a crash cannot truncate an existing save. No game logic; pydantic
-enforces structure on load. It is also the single choke point where a save's homebrew
-definitions are embedded and absorbed — there are ~20 save/load call sites in `ui/`,
-and doing it per-call-site would guarantee one gets missed.
+Character and party files share a parser. It checks the document kind and version,
+validates the entire document, then migrates each character, including party members.
+Only after validation can the loader import embedded homebrew into the local library.
+
+File saves and browser downloads prepare a copy with the relevant homebrew definitions.
+A file save uses a temporary file and `os.replace`. Only a successful write updates the
+live definitions. A download through `export_json` leaves the open document unchanged.
+
+### `editor_context.py` — editor state
+
+Qt and NiceGUI share an `EditorContext`. It owns the open character, party, file paths
+and saved-state fingerprints. Use its transition methods to open a member, replace a
+document or save to a new path. Opening a member makes the editor and party refer to
+the same character. Forking a session copies both together to preserve that relationship
+inside the new session. `HostedContext` adds the stored character row, campaign binding
+and library access.
+
+### `qt/` — native desktop
+
+`main_window.py` hosts the editor and opens the separate party window. `party_page.py`
+owns live trackers. The trait pages share `trait_page.py` and `trait_widgets.py`.
+`merit_controls.py` supplies purchase controls in both chargen and play. The Charm page
+uses `charm_catalogue.py` for grouping, `charm_layout.py` for geometry, `charm_tree.py`
+for Qt rendering and interaction, and `charm_packages.py` for package selection.
 
 ### `ui/` — disposable frontend
 
@@ -159,7 +178,9 @@ Contains **zero game logic**. Two layers:
   bar), `editor.py` (chargen), `picker.py` (the Cytoscape Charm tree), `combos.py`,
   `xp.py`, `play.py`, `storyteller.py` (ST options), `custom.py` (homebrew authoring),
   `app.py` (the read-only sheet), `gm.py` (the party page), plus `theme.py` for the
-  per-splat palette.
+  per-splat palette. The picker delegates graph construction to `picker_graph.py` and
+  individual panels to `picker_powers.py` and `picker_thaumaturgy.py`. Shared editor
+  controls live in `trait_widgets.py`.
 
 If a renderer needs to know a rule, the answer is to add a function to the engine or
 the presenter, not an `if` to the render.
@@ -209,7 +230,7 @@ an `on_evict` hook for auto-save.
 Two boundaries hold here:
 
 * **It imports no web toolkit and no database.** The caller supplies the session key and
-  a `factory(key) -> dict`. Auth maps a cookie to a user; `server/` does not.
+  a typed context factory. The authentication layer maps cookies to users.
 * **It is not on the engine side.** `tests/test_engine_seam.py` does not police it, and
   it must not become a dependency of `engine/` or `models/`.
 
@@ -219,6 +240,9 @@ and the **public pages** (`site.py`, `public.py`, `wiki.py` — `docs/plans/vtt.
 which do import NiceGUI/FastAPI and SQLite. ⚠ The public pages are plain FastAPI routes
 returning HTML, and the wiki is handed a **book-only** `RuleSet` (`load_ruleset`, never
 `load_app_ruleset`) so homebrew never goes public.
+
+The hosted table page in `table_view.py` coordinates updates and renders the table.
+`table_widgets.py` contains the reusable controls for individual participants.
 
 ⚠ The registry holds live `Character` objects, so it can never be JSON, so it can never
 move between processes. **Run one worker.** `docs/plans/hosting-state-model.md` §3.4 has

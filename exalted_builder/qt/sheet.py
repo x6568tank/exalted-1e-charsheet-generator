@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.ui import theme
 from exalted_builder.ui.view import (armor_stat_line, build_sheet_view,
                                      weapon_stat_line)
@@ -386,12 +387,12 @@ class SheetPage(QWidget):
     """The read-only Sheet tab. It holds a scrollable QTextDocument, and each reload
     renders it again.
 
-    Input: the shared (ruleset, ctx). `reload()` reads ctx['char'] again. Thus a New, a
+    Input: the shared (ruleset, ctx). `reload()` reads ctx.character again. Thus a New, a
     Load or a lock re-themes and re-fills the sheet, and the window stays. The screen view
     scrolls continuously in the SCREEN colours. The printed PDF is the same HTML in the
     paper set (`print_pdf`, or `ui/pdf.py`)."""
 
-    def __init__(self, ruleset, ctx, parent=None):
+    def __init__(self, ruleset, ctx: EditorContext, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx
@@ -405,7 +406,7 @@ class SheetPage(QWidget):
         self.reload()
 
     def reload(self):
-        sheet = build_sheet_view(self._ruleset, self._ctx["char"])
+        sheet = build_sheet_view(self._ruleset, self._ctx.character)
         colors = screen_colors(sheet.exalt_type)
         self._doc = build_document(sheet_html(sheet, colors))
         # ⚠ The colours of the document are not sufficient. The shell QSS supplies the

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import derive, dice, merits, play as engineplay
 from exalted_builder.models.character import Damage, PlayState
 from exalted_builder.models.rules import AbilityName, AttributeName
@@ -68,7 +69,7 @@ class PlayPage(QWidget):
     """The tab widget. `reload()` calculates every capacity for the character in ctx again,
     and it draws both columns again. `notify` shows a temporary message."""
 
-    def __init__(self, ruleset, ctx, *, notify=None, parent=None):
+    def __init__(self, ruleset, ctx: EditorContext, *, notify=None, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx
@@ -121,7 +122,7 @@ class PlayPage(QWidget):
     # ------------------------------------------------------------------ #
 
     def _char(self):
-        return self._ctx["char"]
+        return self._ctx.character
 
     def _accent(self) -> str:
         return accent_light(theme.palette(self._char().exalt_type))

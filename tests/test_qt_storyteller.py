@@ -26,6 +26,7 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 
 from PySide6.QtWidgets import QCheckBox, QComboBox
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import lifecycle
 from exalted_builder.models.character import Character
 from exalted_builder.qt.storyteller import StorytellerPage
@@ -34,7 +35,7 @@ from exalted_builder.ui import view as viewmod
 
 def _page(ruleset, character, notes=None, on_change=None):
     sink = notes if notes is not None else []
-    return StorytellerPage(ruleset, {"char": character},
+    return StorytellerPage(ruleset, EditorContext(character),
                            notify=lambda text, kind="info": sink.append((kind, text)),
                            on_change=on_change)
 

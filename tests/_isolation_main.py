@@ -33,7 +33,7 @@ RS = rules_db.load_app_ruleset(Path("exalted_builder/data"))
 CHAR = Character(id="iso", name=START_NAME, caste="dawn")
 
 CTX = builder.make_context(CHAR, Path("iso.json"))
-CTX["party"] = Party(
+CTX.party = Party(
     id="party.iso",
     members=[PartyMember(character=Character(id="iso.member", name=MEMBER_NAME,
                                              caste="dawn"))],
@@ -41,7 +41,7 @@ CTX["party"] = Party(
 
 # Supply an empty catalogue. `register_pages` reads the adversary templates from
 # disk only if the caller gives none, and this test does not use them.
-CTX["adversary_catalog"] = {}
+CTX.adversary_catalog = {}
 
 builder.register_pages(RS, CTX)
 

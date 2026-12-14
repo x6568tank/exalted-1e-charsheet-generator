@@ -1384,3 +1384,33 @@ def test_an_instant_custom_charm_is_combo_eligible(tmp_path):
     char.charms = ["custom.quick", "custom.slow"]
 
     assert validate.eligible_combo_charms(rs, char) == ["custom.quick"]
+
+
+@pytest.mark.parametrize("bundle", [False, True])
+def test_download_and_file_save_carry_the_same_homebrew(tmp_path, bundle):
+    library = _library_with(tmp_path, [_charm("custom.shared")])
+    char = Character(id="a", charms=["custom.shared"])
+    doc = Party(id="p", members=[PartyMember(character=char)]) if bundle else char
+    download = persistence.export_json(doc, custom_dir=library)
+    assert not char.custom_definitions
+    writer = persistence.save_party if bundle else persistence.save_character
+    path = writer(doc, tmp_path / "save.json", custom_dir=library)
+    assert download == path.read_text(encoding="utf-8")
+    assert char.custom_definitions["charms"][0]["id"] == "custom.shared"
+
+
+def test_opening_a_save_at_startup_loads_its_carried_charms(tmp_path, monkeypatch):
+    from exalted_builder.ui import builder
+
+    book = tmp_path / "data"
+    _write_clean_set(book)
+    monkeypatch.setattr(builder, "_DATA_DIR", book)
+    monkeypatch.setenv(custom_content.CUSTOM_DIR_ENV, str(tmp_path / "library"))
+    charm = _charm("custom.house-strike")
+    character = Character(id="imported", charms=[charm["id"]],
+                          custom_definitions={"charms": [charm]})
+    path = persistence.save_character(character, tmp_path / "save.json", embed_custom=False)
+
+    ruleset, loaded, _ = builder.load(path)
+
+    assert loaded.charms[0] in ruleset.charms

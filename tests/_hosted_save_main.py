@@ -29,13 +29,13 @@ RS = rules_db.load_app_ruleset(Path("exalted_builder/data"))
 DESKTOP_CTX = builder.make_context(
     Character(id="desktop", name=state.START_NAME, caste="dawn"),
     state.DESKTOP_DIR / "desktop.character.json")
-DESKTOP_CTX["adversary_catalog"] = {}
+DESKTOP_CTX.adversary_catalog = {}
 
 
 @ui.page("/desktop")
 def desktop_page() -> None:
     build = DESKTOP_CTX
-    builder.build_app(RS, build["char"], build["path"], ctx=build)
+    builder.build_app(RS, build.character, build.save_path, ctx=build)
 
 
 # The party page. It is desktop only.

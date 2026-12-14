@@ -12,6 +12,8 @@ widget, thus a widget that writes the incorrect attribute fails too.
 by position in a `findChildren` list — the pane is full of same-shaped spin boxes.
 """
 
+from exalted_builder.editor_context import EditorContext
+from exalted_builder.models.character import Character
 import pytest
 
 pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed")
@@ -36,8 +38,8 @@ _NOT_STATS = {"id", "template_id", "damage", "willpower_spent", "motes_spent", "
 def make_page(ruleset, qtbot):
     def build(party=None, catalog=None, notes=None):
         sink = notes if notes is not None else []
-        ctx = {"party": party if party is not None else Party(id="p.test"),
-               "adversary_catalog": catalog or {}}
+        ctx = EditorContext(Character(id="test"), party=party or Party(id="p.test"),
+                            adversary_catalog=catalog or {})
         page = AdversariesPage(ruleset, ctx,
                                notify=lambda text, kind="info": sink.append((kind, text)))
         qtbot.addWidget(page)
@@ -335,7 +337,7 @@ def test_a_roster_change_reaches_the_window(make_page, ruleset, qtbot):
     hid `CharmsPage`'s dead readout."""
     party = Party(id="p", adversaries=[_template()])
     seen = []
-    ctx = {"party": party, "adversary_catalog": {}}
+    ctx = EditorContext(Character(id="test"), party=party)
     page = AdversariesPage(ruleset, ctx, on_change=lambda: seen.append(1))
     qtbot.addWidget(page)
     page._cycle(0)

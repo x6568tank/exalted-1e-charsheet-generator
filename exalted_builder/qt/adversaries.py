@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import adversaries as adv
 from exalted_builder.models.adversary import Adversary
 from exalted_builder.models.rules import Damage
@@ -380,7 +381,7 @@ class AdversariesPage(QWidget):
     """The tab widget. `reload()` rebuilds the roster table for the party in ctx;
     `notify` surfaces transient messages."""
 
-    def __init__(self, ruleset, ctx, *, notify=None, on_change=None, parent=None):
+    def __init__(self, ruleset, ctx: EditorContext, *, notify=None, on_change=None, parent=None):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx
@@ -472,7 +473,7 @@ class AdversariesPage(QWidget):
     # ------------------------------------------------------------------ #
 
     def _party(self):
-        return self._ctx["party"]
+        return self._ctx.party
 
     def _accent(self) -> str:
         """The splat accent of the window. The roster belongs to the PARTY, not to one
@@ -591,7 +592,7 @@ class AdversariesPage(QWidget):
         """The template picker. This function BUILDS the dialog and does not run it.
         `exec()` stops a headless run, thus the tests drive this seam. `GearPage` uses the
         same shape."""
-        templates = sorted(self._ctx.get("adversary_catalog", {}).values(),
+        templates = sorted(self._ctx.adversary_catalog.values(),
                            key=lambda t: (adv.category_label(t), t.name))
         rows = [(t.id, t.name, viewmod.summary_line(self._ruleset, t),
                  "\n".join(x for x in (adv.category_label(t), t.nature, t.notes) if x))
@@ -613,7 +614,7 @@ class AdversariesPage(QWidget):
 
     def _add(self, key) -> None:
         """A template id, or None for the dialog's Custom button — a blank entry."""
-        template = self._ctx.get("adversary_catalog", {}).get(key or "")
+        template = self._ctx.adversary_catalog.get(key or "")
         if template is None:
             entry = adv.add_blank(self._party())
             self._notify("Added a blank adversary — fill it in on the right", "info")

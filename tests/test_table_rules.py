@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from exalted_builder.editor_context import EditorContext
 from exalted_builder import persistence
 from exalted_builder.engine import lifecycle
 from exalted_builder.engine.house_rule_actions import apply_table_rules
@@ -55,7 +56,7 @@ def store(tables: TableStore) -> CharacterStore:
 
 @pytest.fixture
 def sessions(store: CharacterStore) -> SessionRegistry:
-    return SessionRegistry(factory=lambda key: {"char": store.load(store.row(key))})
+    return SessionRegistry(factory=lambda key: EditorContext(store.load(store.row(key))))
 
 
 def _locked(name: str, rules: HouseRules | None = None) -> Character:
@@ -212,11 +213,11 @@ def test_a_table_switch_reaches_each_copy_and_the_file(st, tables, store, table)
 def test_a_table_switch_goes_on_the_object_that_the_open_page_holds(
         st, tables, store, sessions, table) -> None:
     row = _copies(tables, table)["Ashes"]
-    held = sessions.ctx_for(row.id)["char"]
+    held = sessions.ctx_for(row.id).character
 
     st.set_table_rule(ST, table.id, "all_backgrounds_available", True)
 
-    assert sessions.peek(row.id)["char"] is held
+    assert sessions.peek(row.id).character is held
     assert held.house_rules.all_backgrounds_available is True
     assert store.load(row).house_rules.all_backgrounds_available is True
 
@@ -289,7 +290,7 @@ def test_a_copy_that_cannot_be_saved_is_named(
 def test_a_full_table_folder_changes_nothing(st, tables, store, sessions, table) -> None:
     """The file is written first. If it cannot be, no copy changes."""
     row = _copies(tables, table)["Ashes"]
-    held = sessions.ctx_for(row.id)["char"]
+    held = sessions.ctx_for(row.id).character
     table_dir = tables.table_dir(table.id).resolve()
     real_guard = FolderQuota(tables.root)
 
@@ -330,7 +331,7 @@ def test_the_storyteller_grants_one_copy_a_permission(st, tables, store, table) 
 def test_a_permission_goes_on_the_object_that_the_open_page_holds(
         st, tables, store, sessions, table) -> None:
     row = _copies(tables, table)["Ashes"]
-    held = sessions.ctx_for(row.id)["char"]
+    held = sessions.ctx_for(row.id).character
 
     st.set_character_rule(ST, table.id, row.id, "terrestrial_essence_transcendence", True)
 

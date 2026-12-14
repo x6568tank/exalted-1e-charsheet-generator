@@ -23,6 +23,7 @@ from pathlib import Path
 
 from nicegui import ui
 
+from ..editor_context import HostedContext
 from .. import custom_content, persistence, rules_db
 from ..server import (account_page, auth, characters, chrome, config, crawl, db, home,
                       nav, public, quota, site, table_log, table_view, tables,
@@ -65,7 +66,7 @@ def _campaign_links(table_store: tables.TableStore) -> list[tuple[str, str]]:
 
 
 def build_server(session_root: Path | None = None,
-                 db_path: Path | None = None) -> SessionRegistry:
+                 db_path: Path | None = None) -> SessionRegistry[HostedContext]:
     """Register the hosted routes and return the registry of session contexts.
 
     Read the session root from `EXALTED_SESSION_ROOT` and the database from
