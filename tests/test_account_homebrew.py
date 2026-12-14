@@ -67,7 +67,7 @@ async def _open(create_user) -> tuple[User, dict]:
     user.find(marker="signup-password").type(state.PASSWORD)
     user.find(marker="signup-confirm").type(state.PASSWORD)
     user.find(marker="signup-submit").click()
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     before = set(state.REGISTRY.keys())
     user.find(marker="home-new").click()
     await user.should_see("Identity")

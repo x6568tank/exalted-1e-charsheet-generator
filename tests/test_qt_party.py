@@ -514,9 +514,12 @@ def test_a_member_card_click_leaves_the_tabs_scroll_where_it_was(make_window, qt
     Negative-control it by putting `self.reload()` back into `_health`'s handler."""
     window, _ctx, _calls = make_window(_party(*[_solar(f"PC{i}") for i in range(6)]))
     window.resize(900, 600)
+    # Keep the viewport smaller than the roster even with compact CI fonts.
+    window.party_page._scroll.setFixedHeight(240)
     window.show()
     qtbot.waitExposed(window)
     bar = window.party_page._scroll.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0)
     assert bar.maximum() > 0, "the tab has to overflow for this to mean anything"
     bar.setValue(bar.maximum() // 2)
     button = _named(window.party_page, "party.2.health.1")
