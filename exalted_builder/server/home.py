@@ -131,7 +131,11 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
                 "party": Party(id="party.new"), "party_path": None, "member": None,
                 "adversary_catalog": adversary_catalog, **bindings(row)}
 
-    sessions = SessionRegistry(factory=factory)
+    def invalidate(key: str, ctx: dict) -> None:
+        # A queued save from an old page must never overwrite a newer context.
+        ctx["path"] = None
+
+    sessions = SessionRegistry(factory=factory, on_evict=invalidate)
 
     def _account() -> int:
         return chrome.require_account(current_user_id)
@@ -155,6 +159,7 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
             ctx.update(bindings(row))
         if not row.is_copy and ctx["char"].chargen_locked:
             _build_base(store, sessions, row, ctx, user_id)
+            ui.context.client.on_delete(sessions.pin(row.id))
             return
 
         # A draft for a campaign. Read at each open: the tag goes at the lock.
@@ -162,6 +167,9 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
         draft_table = tables.table(draft_for) if draft_for is not None else None
 
         def after_lock() -> None:
+            if sessions.peek(row.id) is not ctx:
+                ui.notify("This character is no longer open. Reload the page.", type="warning")
+                return
             store.save(row, ctx["char"])
             if draft_table is not None:
                 try:
@@ -183,6 +191,9 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
                           on_lock=None if row.is_copy else after_lock,
                           in_campaign=row.table_id is not None,
                           campaign_draft=draft_table.name if draft_table else None)
+        # Register after the final autosave so releasing the last viewer cannot
+        # invalidate the path before the page has flushed its last edits.
+        ui.context.client.on_delete(sessions.pin(row.id))
 
     return sessions
 
@@ -392,6 +403,9 @@ def _build_base(store: CharacterStore, sessions: SessionRegistry, row: Character
     pal = theme.palette(character.exalt_type)
 
     def unlock() -> None:
+        if sessions.peek(row.id) is not ctx:
+            ui.notify("This character is no longer open. Reload the page.", type="warning")
+            return
         lifecycle.unlock_chargen(character)
         store.save(row, character)
         ui.navigate.to(character_url(row.id))

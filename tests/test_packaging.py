@@ -65,3 +65,17 @@ def test_the_thaumaturgy_directory_is_covered() -> None:
     thaum = {p.relative_to(_PKG) for p in (_PKG / "data" / "thaumaturgy").rglob("*.json")}
     assert len(thaum) == 4, f"Expected 4 thaumaturgy data files, found {len(thaum)}."
     assert thaum <= _covered(), "The thaumaturgy data is not declared as package data."
+
+
+def test_documented_install_extras_include_startup_and_collection_dependencies():
+    from packaging.requirements import Requirement
+
+    with (_ROOT / "pyproject.toml").open("rb") as fh:
+        project = tomllib.load(fh)["project"]
+
+    def installed(extra):
+        requirements = project["dependencies"] + project["optional-dependencies"][extra]
+        return {Requirement(spec).name.lower() for spec in requirements}
+
+    assert {"pyside6", "reportlab"} <= installed("qt")
+    assert {"nicegui", "pytest-asyncio", "pdfplumber", "pypdf", "pillow"} <= installed("dev")

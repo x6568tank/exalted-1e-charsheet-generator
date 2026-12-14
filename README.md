@@ -82,9 +82,15 @@ For working on the web side, `pip install -e ".[ui]"` and
 `python -m exalted_builder.ui.builder` run the NiceGUI builder locally at
 http://localhost:8080, no account needed. It's a dev tool now, not something that ships.
 
-**Tests:** `.venv/bin/python -m pytest` — somewhere over 4,000 of them, and a good
-twenty minutes. Expect them all to pass. If you don't have optional modules
-installed, the tests for them skip themselves. Some checks compare the shipped text against
+**Tests** — Install the test dependencies and both frontends, then run the suite.
+
+```bash
+.venv/bin/python -m pip install -e ".[dev,qt]"
+.venv/bin/python -m pytest -n 4
+```
+
+For a web-only development environment, use `.[dev]`. Qt tests skip without PySide6.
+Some checks compare the shipped text against
 the rulebook chapters, which are gitignored and don't come with a clone,
 so they skip what they can't see. [`docs/testing.md`](docs/testing.md) explains why the count moves.
 
@@ -227,6 +233,12 @@ There's also a **wiki** of rules reference, readable without an account.
 **Save** in the desktop app writes plain, readable JSON you can hand-edit if you know
 what you're doing. The website saves as you go, and **Download a copy** gets you the same
 file; importing one on `/home` brings it back.
+The desktop app asks you to save before discarding edits. Closing the party window
+keeps the party in memory. When you quit the builder, it checks the party too.
+
+New files include a document type and format version. Older saves still open, and the
+app checks that you picked the right kind of file before replacing your work.
+
 A party is one file with the characters inside it. A character save also carries any
 homebrew it depends on, so handing someone your character hands them your Charms too.
 

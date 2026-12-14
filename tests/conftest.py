@@ -128,3 +128,14 @@ def pytest_runtest_setup(item) -> None:
 
 def pytest_sessionfinish(session) -> None:
     gc.unfreeze()
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item):
+    """Let pytest-qt close edited windows after assertions without a modal dialog."""
+    if "qtbot" not in item.fixturenames:
+        return (yield)
+    from unittest.mock import patch
+    from exalted_builder.qt import unsaved
+    with patch.object(unsaved, "confirm_replace", return_value=True):
+        return (yield)

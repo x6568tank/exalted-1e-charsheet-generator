@@ -14,7 +14,8 @@ The contract:
     `ctx["char"]` by reference and then loads a new page. A copy breaks it, and no
     test outside this file fails.
   * Two keys get two dicts. The factory makes each one.
-  * The registry is bounded. It evicts by idle time and by count.
+  * Idle and capacity eviction skip pinned contexts. The count limit is soft
+    while more editors are open than the cache can hold.
   * An evicted session rebuilds from the factory on its next request.
 
 ⚠ This module imports no web toolkit and no database. The caller supplies the key
@@ -51,6 +52,7 @@ class _Entry:
 
     ctx: dict
     last_used: float
+    viewers: int = 0
 
 
 @dataclass
@@ -99,6 +101,27 @@ class SessionRegistry:
             entry.last_used = self.clock()
         return entry.ctx
 
+    def pin(self, key: str) -> Callable[[], None]:
+        """Keep an open editor's object live until its client is deleted.
+
+        Each tab gets its own release callback. Explicit deletion can still
+        discard a context, so a late release must never unpin its replacement.
+        """
+        entry = self._entries[key]
+        entry.viewers += 1
+        released = False
+
+        def release() -> None:
+            nonlocal released
+            if released or self._entries.get(key) is not entry:
+                return
+            released = True
+            entry.viewers -= 1
+            entry.last_used = self.clock()
+            self._apply_cap(protect=None)
+
+        return release
+
     def peek(self, key: str) -> dict | None:
         """Return the context of session `key`, or None. Do not build one, and do
         not record a use.
@@ -133,7 +156,8 @@ class SessionRegistry:
         fails, and keep that session. See `_evict`.
         """
         cutoff = self.clock() - self.max_idle_seconds
-        stale = [key for key, entry in self._entries.items() if entry.last_used < cutoff]
+        stale = [key for key, entry in self._entries.items()
+                 if not entry.viewers and entry.last_used < cutoff]
         for key in stale:
             self._evict(key)
         return len(stale)
@@ -171,13 +195,14 @@ class SessionRegistry:
             self._entries[key] = entry
             raise
 
-    def _apply_cap(self, *, protect: str) -> None:
+    def _apply_cap(self, *, protect: str | None) -> None:
         """Evict the least recently used sessions until the count is in bounds.
 
-        Never evict `protect`. The caller is about to return that context.
+        Open editors may exceed the cap until a client releases its context.
         """
         while len(self._entries) > self.max_sessions:
-            candidates = [key for key in self._entries if key != protect]
+            candidates = [key for key, entry in self._entries.items()
+                          if key != protect and not entry.viewers]
             if not candidates:
                 return
             oldest = min(candidates, key=lambda key: self._entries[key].last_used)

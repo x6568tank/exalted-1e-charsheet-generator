@@ -33,7 +33,7 @@ from exalted_builder.models.rules import RuleSet
 from exalted_builder.ui import pdf, theme
 from exalted_builder.ui import view as viewmod
 
-from . import theme as qtheme
+from . import theme as qtheme, unsaved
 from .layout import clear_layout
 from .advantages import AdvantagesPage
 from .charms import CharmsPage
@@ -82,6 +82,7 @@ class MainWindow(QMainWindow):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx if ctx is not None else make_context(character, save_path)
+        self._saved_character = self._ctx["char"].model_dump_json()
         self._state = {"tab": "Identity"}
         # ⚠ This is a CALCULATOR field, not a character trait. `Character.age` does not
         # exist, and age gates nothing (human's ruling). The window holds this value. Thus
@@ -553,12 +554,23 @@ class MainWindow(QMainWindow):
 
     # ---- load / save / new ---------------------------------------------- #
 
+    def _can_replace_character(self) -> bool:
+        # A member stays in the party when the editor switches targets. Its
+        # changes are covered by the party prompt, including on application exit.
+        char = self._ctx["char"]
+        if any(m.character is char for m in self._ctx["party"].members):
+            return True
+        if char.model_dump_json() == self._saved_character:
+            return True
+        return unsaved.confirm_replace(self, char.name or "the unnamed character", self._save)
+
     def _apply_loaded(self, loaded: Character, path: Path | None, source_label: str) -> None:
         imported = custom_content.absorb_definitions(loaded)
         if imported:
             rules_db.reload_custom_layer(self._ruleset)
             self._notify(f"Imported {len(imported)} homebrew definition(s) from this save", "info")
         self._ctx["char"] = loaded
+        self._saved_character = loaded.model_dump_json()
         # ⚠ The loaded character is not the party member that this window pointed at. Clear
         # the pointer. If it stays, a later save goes to a member that the user never
         # edited.
@@ -577,7 +589,7 @@ class MainWindow(QMainWindow):
     def _open_load(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Load a character", str(self._ctx["dir"]),
                                               "Character files (*.json);;All files (*)")
-        if not path:
+        if not path or not self._can_replace_character():
             return
         try:
             loaded = persistence.load_character(path, absorb_custom=False)
@@ -586,28 +598,29 @@ class MainWindow(QMainWindow):
             return
         self._apply_loaded(loaded, Path(path), Path(path).stem)
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         default = persistence.suggested_filename(self._ctx["char"])
         path, _ = QFileDialog.getSaveFileName(self, "Save character",
                                               str(self._ctx["dir"] / default),
                                               "Character files (*.json)")
         if not path:
-            return
+            return False
         try:
             persistence.save_character(self._ctx["char"], path)
         except Exception as ex:               # noqa: BLE001 - surface write errors
             self._notify(f"Save failed: {ex}", "warning")
-            return
+            return False
         self._ctx["path"], self._ctx["dir"] = Path(path), Path(path).parent
         self._notify(f"Saved to {path}", "info")
 
+        self._saved_character = self._ctx["char"].model_dump_json()
+        return True
+
     def _confirm_new(self) -> None:
-        answer = QMessageBox.question(self, "Start a new character?",
-                                      "Any unsaved changes to the current character "
-                                      "will be lost.")
-        if answer != QMessageBox.StandardButton.Yes:
+        if not self._can_replace_character():
             return
         self._ctx["char"] = Character(id=new_character_id())
+        self._saved_character = self._ctx["char"].model_dump_json()
         self._ctx["member"] = None            # this window no longer edits a party member
         self._ctx["dir"] = persistence.default_save_dir()
         self._ctx["path"] = self._ctx["dir"] / persistence.suggested_filename(self._ctx["char"])
@@ -728,7 +741,10 @@ class MainWindow(QMainWindow):
         of the party. Thus each edit here appears on the card, and no code synchronises
         them. `ctx["member"]` records the member. Thus a later save goes to that member.
         """
+        if not self._can_replace_character():
+            return
         member = self._ctx["party"].members[index]
+        self._saved_character = member.character.model_dump_json()
         self._ctx["char"] = member.character
         self._ctx["member"] = index
         self._ctx["path"] = self._ctx["dir"] / persistence.suggested_filename(
@@ -753,7 +769,13 @@ class MainWindow(QMainWindow):
         """⚠ Close the party window with the builder. A QMainWindow with no parent is a
         top-level window. Without this code, a close of the builder leaves the Storyteller
         window open, and the user has no route back to a builder."""
+        if not self._can_replace_character():
+            event.ignore()
+            return
         if self._party_window is not None:
+            if not self._party_window.can_replace_party():
+                event.ignore()
+                return
             self._party_window.close()
         super().closeEvent(event)
 

@@ -72,7 +72,7 @@ from exalted_builder.models.party import Party, PartyMember
 from exalted_builder.ui import pdf, theme
 from exalted_builder.ui import view as viewmod
 
-from . import theme as qtheme
+from . import theme as qtheme, unsaved
 # ⚠ Import the trait ORDER. Do not write the list again. With a fourth copy of the nine
 # Attributes, the roster block and the roster editor print them in different orders.
 from .adversaries import (AdversariesPage, AdversaryTrackers,
@@ -1222,6 +1222,7 @@ class PartyWindow(QMainWindow):
         super().__init__(parent)
         self._ruleset = ruleset
         self._ctx = ctx
+        self._saved_party = ctx["party"].model_dump_json()
         self._on_open_member = on_open_member
         self._on_close_member = on_close_member
         # ⚠ Take no `notify` hook from the builder. This window has its own status bar. A
@@ -1470,25 +1471,36 @@ class PartyWindow(QMainWindow):
 
     # ---- save / load / new ----------------------------------------------- #
 
-    def _save_party(self) -> None:
+    def can_replace_party(self) -> bool:
+        # Closing this window only hides it. The main window calls this on exit.
+        party = self._party()
+        if party.model_dump_json() == self._saved_party:
+            return True
+        label = f"party “{party.name}”" if party.name else "the unnamed party"
+        return unsaved.confirm_replace(self, label, self._save_party)
+
+    def _save_party(self) -> bool:
         default = persistence.suggested_party_filename(self._party())
         start = self._ctx["party_path"] or (self._ctx["dir"] / default)
         path, _ = QFileDialog.getSaveFileName(self, "Save party", str(start),
                                               "Party files (*.json)")
         if not path:
-            return
+            return False
         try:
             persistence.save_party(self._party(), path)
         except Exception as ex:               # noqa: BLE001 - surface write errors
             self._notify_status(f"Save failed: {ex}", "warning")
-            return
+            return False
         self._ctx["party_path"] = Path(path)
         self._notify_status(f"Saved party to {path}")
+
+        self._saved_party = self._party().model_dump_json()
+        return True
 
     def _load_party(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Load a party", str(self._ctx["dir"]),
                                               "Party files (*.json);;All files (*)")
-        if not path:
+        if not path or not self.can_replace_party():
             return
         try:
             loaded = persistence.load_party(path)
@@ -1504,15 +1516,13 @@ class PartyWindow(QMainWindow):
         method removed. Drop that pointer. If it stays, a later save goes to a member of a
         roster that the program no longer holds."""
         self._ctx["party"] = loaded
+        self._saved_party = loaded.model_dump_json()
         self._ctx["party_path"] = path
         self._on_close_member()
         self.reload()
 
     def _confirm_new_party(self) -> None:
-        answer = QMessageBox.question(
-            self, "Start a new party?",
-            "Any unsaved changes to the current party will be lost.")
-        if answer != QMessageBox.StandardButton.Yes:
+        if not self.can_replace_party():
             return
         self.apply_party(Party(id="party.new"), None)
         self._notify_status("Started a new party")

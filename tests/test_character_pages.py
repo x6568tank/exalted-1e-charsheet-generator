@@ -881,3 +881,48 @@ async def test_home_names_the_campaign_of_a_draft(user: User) -> None:
     _campaign_draft(user_id)
     await user.open(home.HOME_PATH)
     await user.should_see("For The Scarlet Gambit")
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_open_editor_keeps_xp_across_cache_pressure(user: User) -> None:
+    owner = await _sign_up(user, "Harmonious")
+    ctx = await _new_character(user)
+    sessions = state.REGISTRY
+    sessions.max_sessions = 1
+    store = _store()
+    other = store.create(owner, Character(id="other"))
+    sessions.ctx_for(other.id)
+    row = ctx["row"]
+    current = sessions.ctx_for(row.id)
+    current["char"].xp_earned = 10
+    store.save(row, current["char"])
+    ctx["char"].name = "Edited in the original tab"
+    for timer in _timers(user):
+        timer.callback()
+    saved = store.load(row)
+    assert saved.xp_earned == 10
+    assert saved.name == ctx["char"].name
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_closing_page_flushes_edits_then_releases_context(user: User) -> None:
+    owner = await _sign_up(user, "Harmonious")
+    ctx = await _new_character(user)
+    sessions = state.REGISTRY
+    sessions.max_sessions = 1
+    store = _store()
+    row = ctx["row"]
+    callbacks = [timer.callback for timer in _timers(user)]
+    ctx["char"].name = "Final edit"
+    user.client.delete()
+    assert store.load(row).name == "Final edit"
+    other = store.create(owner, Character(id="other"))
+    sessions.ctx_for(other.id)
+    assert sessions.peek(row.id) is None
+    assert ctx["path"] is None
+    ctx["char"].name = "Stale"
+    for callback in callbacks:
+        callback()
+    assert store.load(row).name == "Final edit"

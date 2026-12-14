@@ -307,7 +307,13 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         # ⚠ A poll, not a hook on the tabs. Three of the seven tabs define
         # `changed()`; the rest call their own refresh. A hook gives auto-save in
         # three tabs and silence in four, and no test fails. See section 3.7.
-        ui.timer(saving.AUTOSAVE_SECONDS, lambda: auto.poll(ctx["char"]))
+        def poll_save() -> None:
+            # A deleted or evicted context no longer owns a save destination.
+            if ctx["path"] is not None:
+                auto.poll(ctx["char"])
+
+        ui.timer(saving.AUTOSAVE_SECONDS, poll_save)
+        ui.context.client.on_delete(poll_save)
 
     # One charm_select handler for the whole app; dispatch to the picker's current
     # select (set whenever the Charms tab builds).

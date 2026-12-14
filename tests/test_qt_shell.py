@@ -547,3 +547,82 @@ def test_unlock_after_xp_asks_first(ruleset, qtbot, monkeypatch):
                         staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     win._unlock()
     assert not win._ctx["char"].chargen_locked
+
+
+def test_cancel_protects_edits_on_load_new_open_member_and_close(
+        ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from exalted_builder import persistence
+
+    char = _party_char()
+    win = MainWindow(ruleset, char, tmp_path / "first.json")
+    qtbot.addWidget(win)
+    win.show()
+    char.name = "Unsaved"
+    other = persistence.save_character(_party_char("Other"), tmp_path / "other.json")
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (str(other), ""))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Cancel)
+    win._open_load()
+    win._confirm_new()
+    win.party_window().add_character(_party_char("Other"))
+    win._open_member(0)
+    assert win._ctx["char"] is char
+    assert char.name == "Unsaved"
+    assert not win.close()
+    assert win.isVisible()
+
+
+def test_close_requires_successful_save_and_allows_discard(ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from exalted_builder import persistence
+
+    win = MainWindow(ruleset, _party_char(), tmp_path / "first.json")
+    qtbot.addWidget(win)
+    win.show()
+    win._ctx["char"].name = "Edited"
+    target = tmp_path / "saved.json"
+    paths = iter(["", str(tmp_path), str(target)])
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (next(paths), ""))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Save)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: None)
+    assert not win.close()  # filename dialog cancelled
+    assert not win.close()  # cannot replace a directory
+    assert win.close()
+    assert persistence.load_character(target).name == "Edited"
+    win.show()
+    win._ctx["char"].name = "Discard me"
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Discard)
+    win._confirm_new()
+    assert win._ctx["char"].name == ""
+    assert persistence.load_character(target).name == "Edited"
+
+
+def test_party_edits_survive_cancel_and_prompt_once_on_exit(ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from exalted_builder import persistence
+
+    win = MainWindow(ruleset, _party_char(), tmp_path / "first.json")
+    qtbot.addWidget(win)
+    win.show()
+    party = win.party_window()
+    member = _party_char("Jade")
+    party.add_character(member)
+    win._open_member(0)
+    target = tmp_path / "group.party.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(target), ""))
+    assert party._save_party()
+    member.xp_earned = 8
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Cancel)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (str(target), ""))
+    party._load_party()
+    party._confirm_new_party()
+    assert win._ctx["party"].members[0].character is member
+    assert not win.close()
+    prompts = []
+    def save(parent, *args):
+        prompts.append(parent)
+        return QMessageBox.StandardButton.Save
+    monkeypatch.setattr(QMessageBox, "question", save)
+    assert win.close()
+    assert prompts == [party]
+    assert persistence.load_party(target).members[0].character.xp_earned == 8

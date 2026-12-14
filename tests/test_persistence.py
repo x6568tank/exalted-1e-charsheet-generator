@@ -200,3 +200,35 @@ def test_ammunition_quantity_survives_a_save_and_load(tmp_path):
     persistence.save_character(c, path)
     back = persistence.load_character(path)
     assert [w.quantity for w in back.weapons] == [1, 24]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_save_kinds_cannot_be_swapped(legacy):
+    party = persistence.Party(id="p")
+    char = _rich_character()
+    character_json = char.model_dump_json() if legacy else persistence.character_to_json(char)
+    party_json = party.model_dump_json() if legacy else persistence.party_to_json(party)
+    with pytest.raises(ValueError, match="party"):
+        persistence.party_from_json(character_json)
+    with pytest.raises(ValueError, match="character"):
+        persistence.character_from_json(party_json)
+    assert persistence.party_from_json(party_json) == party
+    assert persistence.character_from_json(character_json) == char
+
+
+def test_save_header_and_future_version():
+    raw = json.loads(persistence.character_to_json(_rich_character()))
+    assert (raw["document_type"], raw["schema_version"]) == ("character", 1)
+    raw["schema_version"] = 2
+    with pytest.raises(ValueError, match="version"):
+        persistence.character_from_json(json.dumps(raw))
+
+
+def test_party_migrates_every_legacy_member_like_a_standalone_character():
+    old = dict(id="old", specialties=[dict(ability="melee", name="Swords", rating=3)])
+    party = persistence.party_from_json(json.dumps(
+        dict(id="p", members=[dict(character=old), dict(character=old)])))
+    standalone = persistence.character_from_json(json.dumps(old))
+    assert [s.rating for s in standalone.specialties] == [1, 1, 1]
+    assert [m.character for m in party.members] == [standalone, standalone]
+    assert persistence.party_from_json(persistence.party_to_json(party)) == party

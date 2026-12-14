@@ -17,11 +17,15 @@ same machinery; the party helpers below mirror the character ones one for one.
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 import os
 import re
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
+
+from pydantic import TypeAdapter
 
 from .models.character import Character
 from .models.party import Party
@@ -71,9 +75,43 @@ def default_save_dir() -> Path:
     return Path.cwd()
 
 
+_SAVE_VERSION = 1
+_DOCUMENT = TypeAdapter(dict[str, Any])
+_PARTY_FIELDS = Party.model_fields.keys() - Character.model_fields.keys()
+_CHARACTER_FIELDS = Character.model_fields.keys() - Party.model_fields.keys()
+
+
+def _serialize(document: Character | Party, kind: str) -> str:
+    # Keep fields at the top level so older readers can still open new saves.
+    return json.dumps({"document_type": kind, "schema_version": _SAVE_VERSION,
+                       **document.model_dump(mode="json")}, ensure_ascii=False, indent=2)
+
+
+def _read_document(data: str, expected: str) -> dict:
+    raw = _DOCUMENT.validate_json(data)
+    tagged = "document_type" in raw
+    if tagged or "schema_version" in raw:
+        version = raw.get("schema_version")
+        if type(version) is not int or version != _SAVE_VERSION:
+            raise ValueError(f"Unsupported save version {version!r}.")
+        if raw.get("document_type") != expected:
+            raise ValueError(f"Expected a {expected} save, got {raw.get('document_type')!r}.")
+
+    # Older writers always emitted members, even for an empty party. Minimal
+    # legacy characters may have only id and name. Never infer from a filename.
+    party_fields = bool(_PARTY_FIELDS.intersection(raw))
+    character_fields = bool(_CHARACTER_FIELDS.intersection(raw))
+    if expected == "party":
+        if character_fields or (not tagged and not party_fields):
+            raise ValueError("Expected a party file. Choose a party save.")
+    elif party_fields:
+        raise ValueError("Expected a character file. Choose a character save.")
+    return raw
+
+
 def character_to_json(character: Character) -> str:
     """Serialise a Character to an indented JSON string."""
-    return character.model_dump_json(indent=2)
+    return _serialize(character, "character")
 
 
 def _split_rated_specialties(character: Character) -> None:
@@ -96,7 +134,7 @@ def _split_rated_specialties(character: Character) -> None:
 def character_from_json(data: str) -> Character:
     """Parse a Character from a JSON string. Raises pydantic.ValidationError if
     the data is structurally invalid."""
-    character = Character.model_validate_json(data)
+    character = Character.model_validate(_read_document(data, "character"))
     _split_rated_specialties(character)
     return character
 
@@ -223,13 +261,16 @@ def normalize_party_filename(text: str, party: Party) -> str:
 
 def party_to_json(party: Party) -> str:
     """Serialise a Party to an indented JSON string."""
-    return party.model_dump_json(indent=2)
+    return _serialize(party, "party")
 
 
 def party_from_json(data: str) -> Party:
     """Parse a Party from a JSON string. Raises pydantic.ValidationError if the
     data is structurally invalid."""
-    return Party.model_validate_json(data)
+    party = Party.model_validate(_read_document(data, "party"))
+    for member in party.members:
+        _split_rated_specialties(member.character)
+    return party
 
 
 def save_party(party: Party, path: str | os.PathLike, *, embed_custom: bool = True,

@@ -14,15 +14,22 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
+    "pytest-asyncio>=0.24",
+    # The root conftest registers NiceGUI's async user simulation at collection.
+    "nicegui>=3",
+    "httpx>=0.24",
+    "bcrypt>=4",
+    "pillow>=10",
     # Runs the suite on several processes: `pytest -n 4` (docs/testing.md).
     "pytest-xdist>=3",
     # The PDF sheet and the tests that read it back. Both are dev-time needs too:
     # tests/test_pdf.py renders real documents and extracts their text.
     "reportlab>=4",
     "pypdf>=4",
+    "pdfplumber>=0.11",
 ]
 ui = [
-    "nicegui>=2",
+    "nicegui>=3",
     # ui/pdf.py — the printable character sheet. A hard requirement of the UI, not
     # an optional extra within it: the Print button is always on the header bar.
     "reportlab>=4",
@@ -32,7 +39,7 @@ ui = [
 # unmaintained and pins an old bcrypt (hosting-state-model.md §5.4). Also a dev
 # need: tests/test_auth_gate.py and test_user_db.py skip without it.
 server = [
-    "nicegui>=2",
+    "nicegui>=3",
     "reportlab>=4",
     "bcrypt>=4",
     # server/table_board.py opens each background upload and encodes it again.
@@ -49,6 +56,7 @@ desktop = [
 # The PySide6 native app (decision 0018) and its offscreen test story. Optional:
 # the NiceGUI frontend and the dev/test toolchain run without it.
 qt = [
+    "reportlab>=4",
     "PySide6>=6.7",
     "pytest-qt>=4",
 ]

@@ -279,3 +279,32 @@ def test_peek_does_not_record_a_use() -> None:
 
     assert registry.sweep() == 1
     assert "a" not in registry
+
+
+def test_open_tabs_survive_capacity_and_idle_eviction_until_last_release():
+    clock = _Clock()
+    sessions = SessionRegistry(factory=lambda key: {}, max_sessions=1, clock=clock)
+    first = sessions.ctx_for("first")
+    release_a, release_b = sessions.pin("first"), sessions.pin("first")
+    sessions.ctx_for("second")
+    release_second = sessions.pin("second")
+    release_a()
+    release_a()
+    clock.advance(4000)
+    assert sessions.sweep() == 0
+    assert sessions.peek("first") is first
+    release_b()
+    assert sessions.keys() == ["second"]
+    release_second()
+
+
+def test_late_release_does_not_unpin_replacement():
+    sessions = SessionRegistry(factory=lambda key: {}, max_sessions=1)
+    sessions.ctx_for("first")
+    release = sessions.pin("first")
+    sessions.discard("first")
+    replacement = sessions.ctx_for("first")
+    sessions.pin("first")
+    release()
+    sessions.ctx_for("second")
+    assert sessions.peek("first") is replacement
