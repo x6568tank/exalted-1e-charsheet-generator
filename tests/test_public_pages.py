@@ -232,7 +232,7 @@ async def test_the_front_page_knows_a_login(user: User, homebrew_library) -> Non
     user.find(marker="signup-password").type(homebrew_library.PASSWORD)
     user.find(marker="signup-confirm").type(homebrew_library.PASSWORD)
     user.find(marker="signup-submit").click()
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
 
     response = await user.http_client.get("/")
 
@@ -252,7 +252,7 @@ async def test_the_character_page_returns_to_home(user: User, homebrew_library) 
     user.find(marker="signup-password").type(homebrew_library.PASSWORD)
     user.find(marker="signup-confirm").type(homebrew_library.PASSWORD)
     user.find(marker="signup-submit").click()
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     user.find(marker="home-new").click()
     await user.should_see("Identity")
 

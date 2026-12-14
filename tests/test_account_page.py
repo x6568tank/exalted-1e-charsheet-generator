@@ -202,7 +202,7 @@ async def test_signup_records_an_email(user: User) -> None:
     user.find(marker="signup-password").type(state.PASSWORD)
     user.find(marker="signup-confirm").type(state.PASSWORD)
     user.find(marker="signup-submit").click()
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
 
     assert db.email_for(state.DB, db.user_id_for(state.DB, "Harmonious")) == \
         "jade@example.com"

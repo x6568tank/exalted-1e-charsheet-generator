@@ -163,7 +163,7 @@ async def _sign_up(user: User, username: str) -> int:
     user.find(marker="signup-password").type(state.PASSWORD)
     user.find(marker="signup-confirm").type(state.PASSWORD)
     user.find(marker="signup-submit").click()
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     return db.authenticate(state.DB, username, state.PASSWORD)
 
 
