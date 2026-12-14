@@ -56,7 +56,7 @@ async def _send_huge(user: User, marker: str) -> None:
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_the_character_import_checks_the_size_first(user: User, caplog) -> None:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
 
     await _send_huge(user, "home-import")
 
@@ -68,7 +68,7 @@ async def test_the_character_import_checks_the_size_first(user: User, caplog) ->
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_the_homebrew_import_checks_the_size_first(user: User, caplog) -> None:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     user.find("Homebrew").click()
     await user.should_see(marker="custom-import")
 

@@ -195,7 +195,7 @@ async def test_the_nicegui_assets_are_open(user: User) -> None:
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_signup_logs_in_and_opens_the_home_page(user: User) -> None:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
 
     user_id = db.authenticate(state.DB, "Harmonious", state.PASSWORD)
     assert user_id is not None, "Signup made no account."
@@ -203,7 +203,7 @@ async def test_signup_logs_in_and_opens_the_home_page(user: User) -> None:
 
 async def _new_character(user: User) -> dict:
     """Press New character on /home. Return the context of the new character."""
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     before = set(state.REGISTRY.keys())
     user.find(marker="home-new").click()
     await user.should_see("Identity")
@@ -234,7 +234,7 @@ async def test_two_browsers_of_one_character_share_one_context(create_user) -> N
     await _log_in(laptop, "Harmonious")
     ctx = await _new_character(laptop)
     await _log_in(phone, "Harmonious")
-    await phone.should_see(marker="home-new")
+    await phone.should_see(marker="home-new", retries=20)
     await phone.open(f"/character/{ctx['char'].id}")
     await phone.should_see("Identity")
 

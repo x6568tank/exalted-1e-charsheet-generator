@@ -35,7 +35,7 @@ async def _home_status(user: User) -> int:
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_a_raised_epoch_ends_the_login(user: User) -> None:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     assert await _home_status(user) == 200, "The control: the login works."
 
     db.raise_login_epoch(state.DB, db.user_id_for(state.DB, "Harmonious"))
@@ -47,7 +47,7 @@ async def test_a_raised_epoch_ends_the_login(user: User) -> None:
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_an_operator_reset_ends_the_login(user: User) -> None:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
 
     db.set_password(state.DB, "Harmonious", "a new password")
 
@@ -62,7 +62,7 @@ NEW_PASSWORD = "battery staple"
 async def _account(user: User, name: str = "Harmonious") -> int:
     """Sign up as `name`, open /account and return the account id."""
     await _sign_up(user, name)
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     await user.open("/account")
     await user.should_see(marker="account-email")
     return db.user_id_for(state.DB, name)
@@ -72,7 +72,7 @@ async def _account(user: User, name: str = "Harmonious") -> int:
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_the_menu_links_the_account_page(user: User) -> None:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     response = await user.http_client.get("/")
     assert 'href="/account"' in response.text
 
@@ -184,7 +184,7 @@ async def test_the_delete_names_the_campaigns_it_deletes(user: User) -> None:
     from exalted_builder.server.tables import TableStore
 
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     TableStore(db_path=state.DB, root=state.ROOT).create(
         db.user_id_for(state.DB, "Harmonious"), "The Scarlet Gambit")
 

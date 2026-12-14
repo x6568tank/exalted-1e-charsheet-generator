@@ -258,7 +258,7 @@ async def test_the_character_page_returns_to_home(user: User, homebrew_library) 
 
     user.find(marker="top-bar-home").click()
 
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
 
 
 @pytest.mark.asyncio

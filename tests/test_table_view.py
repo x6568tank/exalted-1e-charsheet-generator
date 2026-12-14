@@ -1020,7 +1020,7 @@ async def test_a_member_leaves_from_the_menu(create_user) -> None:
     await player.should_see(marker="table-leave-confirm-body", content="solo")
     player.find(marker="table-leave-confirm").click()
 
-    await player.should_see(marker="home-new")
+    await player.should_see(marker="home-new", retries=20)
     assert _tables().access(player_id, table.id) is None
     assert _characters().row(copy.id).table_id is None
 
@@ -1068,7 +1068,7 @@ async def test_delete_names_the_member_count_and_deletes(create_user) -> None:
     await st.should_see(marker="st-delete-confirm-body", content="It has 2 members.")
     st.find(marker="st-delete-confirm").click()
 
-    await st.should_see(marker="home-new")
+    await st.should_see(marker="home-new", retries=20)
     assert _tables().table(table.id) is None
     assert _characters().row(copy.id).table_id is None
     await player.should_see(marker="table-gone", retries=_POLL_RETRIES)

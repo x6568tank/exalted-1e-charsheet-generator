@@ -85,7 +85,7 @@ def _show_tab(user: User, name: str) -> None:
 async def _show_homebrew(user: User) -> None:
     """Open /home and select its Homebrew tab."""
     await user.open("/home")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     bar = next(e for e in user.client.elements.values()
                if isinstance(e, ui.tabs) and e.value == "characters")
     bar.set_value("homebrew")

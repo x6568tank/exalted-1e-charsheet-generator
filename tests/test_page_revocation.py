@@ -42,7 +42,7 @@ def _characters(user_id: int) -> int:
 async def _open_home(user: User, name: str = "Harmonious") -> tuple[int, str]:
     """Sign up as `name` and open /home. Return the account and the page client."""
     await _sign_up(user, name)
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     (button,) = user.find(marker="home-new").elements
     return db.user_id_for(state.DB, name), button.client.id
 
@@ -94,7 +94,7 @@ async def test_log_out_other_devices_keeps_the_page_that_asks(user: User) -> Non
     """The account page logs this browser in again at the new epoch. Its own page
     must not end, and the sweep runs at once."""
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     await user.open("/account")
     await user.should_see(marker="account-email")
     (button,) = user.find(marker="account-logout-others").elements

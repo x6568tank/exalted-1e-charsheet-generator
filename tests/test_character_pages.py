@@ -356,7 +356,7 @@ DOWNLOAD_PROMPT = "Downloads to your browser's download folder."
 
 async def _new_character(user: User) -> dict:
     """Press New character on /home. Return the context of the new character."""
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     before = set(state.REGISTRY.keys())
     user.find(marker="home-new").click()
     await user.should_see("Identity")

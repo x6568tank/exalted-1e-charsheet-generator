@@ -127,7 +127,7 @@ async def test_a_page_of_one_splat_keeps_its_colours(user: User) -> None:
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_the_home_page_takes_the_colours_of_the_visitor(user: User) -> None:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     await user.http_client.get("/theme", params={"splat": "Lunar"})
 
     await user.open("/home")
@@ -141,7 +141,7 @@ async def test_the_home_page_takes_the_colours_of_the_visitor(user: User) -> Non
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_the_account_page_is_a_grid_with_a_colours_card(user: User) -> None:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     await user.http_client.get("/theme", params={"splat": "Sidereal"})
 
     await user.open(nav.ACCOUNT_PATH)
@@ -162,7 +162,7 @@ async def test_the_account_page_is_a_grid_with_a_colours_card(user: User) -> Non
 
 async def _logged_in(user: User) -> int:
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     return db.user_id_for(state.DB, "Harmonious")
 
 

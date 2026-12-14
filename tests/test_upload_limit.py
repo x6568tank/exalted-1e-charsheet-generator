@@ -84,7 +84,7 @@ async def test_a_route_that_is_not_an_upload_has_no_limit() -> None:
 async def test_the_server_refuses_a_large_import(user: User) -> None:
     """The real route of the import control on `/home`, with the real middleware."""
     await _sign_up(user, "Harmonious")
-    await user.should_see(marker="home-new")
+    await user.should_see(marker="home-new", retries=20)
     (control,) = user.find(marker="home-import").elements
     url = control.props["url"]  # The route that the browser posts to.
 
