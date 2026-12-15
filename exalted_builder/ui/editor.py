@@ -48,7 +48,7 @@ from . import theme
 from . import view as viewmod
 from .saving import SaveFn, save_to_path
 from .trait_widgets import DescribedSelect as DescribedSelect
-from .trait_widgets import _label
+from .trait_widgets import _label, bonus_points
 from .trait_widgets import _opts_with as _opts_with
 from .trait_widgets import dot_track as dot_track
 from .trait_widgets import panel_card as panel_card
@@ -89,52 +89,24 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
     refresh)`, so tests can build it. Callers ignore it."""
     pal = theme.palette(character.exalt_type)
 
-    # ---- live readout (recomputes the engine each refresh) ---------------- #
-    # Plain builders, not individually refreshable: the whole sticky column is one
-    # refreshable (`side_column`) because WHICH cards exist there changes at the lock.
     def readout() -> None:
-        """The chargen column's card: the running bonus-point line, the derived pools
-        a builder watches move, then the findings."""
         view = viewmod.build_sheet_view(ruleset, character)
-        bp = next((i.message for i in view.issues if i.code == "bonus-points"), "")
-        ui.label(bp).classes("text-sm font-semibold").style(f"color:{pal.accent}")
-        with ui.row().classes("gap-4 text-sm"):
-            ui.label(f"Willpower {view.willpower}")
-            ui.label(view.essence_pool_label())
+        ui.label(f"Willpower {view.willpower}").classes("text-sm")
+        ui.label(view.essence_pool_label()).classes("text-sm")
         ui.label(f"Soak  B{view.soak.bashing} / L{view.soak.lethal} / A{view.soak.aggravated}").classes("text-sm")
         ui.separator()
-        _issues(view, "✓ Legal chargen")
+        _issues(view, "✓ Ready to lock")
 
     def _issues(view, ok_text: str) -> None:
-        """Just the findings. Split out because the in-play card shows ONLY these —
-        the derived pools belong to a character being built, and post-lock they live
-        on the Sheet where they are not competing with a ledger for the eye."""
-        errors = [i for i in view.issues if i.severity == "error"]
-        status = ok_text if not errors else f"✗ {len(errors)} error(s)"
+        errors = sum(i.severity == "error" for i in view.issues)
+        status = ok_text if not errors else f"✗ {errors} error{'s' if errors != 1 else ''}"
         ui.label(status).classes("text-sm font-bold").style(
             "color:#15803d" if not errors else "color:#b91c1c")
         for issue in view.issues:
             if issue.code in ("bonus-points", "xp-summary"):
                 continue
-            color = {"error": "text-red-600", "warning": "text-amber-600"}.get(issue.severity, "text-gray-500")
+            color = {"error": "text-red-800", "warning": "text-amber-900"}.get(issue.severity, "text-gray-700")
             ui.label(f"• {issue.message}").classes(f"text-xs {color}")
-
-    # ---- bonus points (chargen) / experience (in play) --------------------- #
-    # One card, two regimes — the same shape the dot tracks take. Bonus points stop
-    # being a live budget at the lock (they are frozen into the ChargenSnapshot), so
-    # showing a bonus-point tally beside dots that now cost XP would name the wrong
-    # currency. The ledger and Adjust XP sit in this same column — see `xp_card`.
-    def bp_log() -> None:
-        bd = validate.bonus_point_breakdown(ruleset, character)
-        ui.label("Bonus Points").classes("text-sm font-bold tracking-widest").style(f"color:{pal.accent}")
-        color = "#b91c1c" if bd.over_budget else "#15803d"
-        ui.label(f"{bd.total} / {bd.available} spent").classes("text-sm font-semibold").style(f"color:{color}")
-        ui.separator()
-        for line in bd.lines:
-            muted = "" if line.points else "text-gray-400"
-            with ui.row().classes("w-full justify-between no-wrap items-baseline"):
-                ui.label(line.domain).classes(f"text-xs {muted}")
-                ui.label(str(line.points)).classes(f"text-xs {muted}")
 
     def _do_trait(action) -> None:
         """Run a post-lock trait change that is NOT a dot click (Willpower, permanent
@@ -181,10 +153,6 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             el.props("disable")
         return el
 
-    # ---- the sticky column, in play (decision 0013) ----------------------- #
-    # Post-lock the column is: what you can spend, what you spent it on, and only then
-    # anything wrong. Pre-lock it is validation first, because a half-built character
-    # is mostly a list of things not yet done.
     _adjust = {"amount": 5}
 
     def _do_undo() -> None:
@@ -282,7 +250,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         A Charm, Combo, spell, specialty or thaumaturgy purchase has no downward click,
         thus the undo is here. The button names the row that it reverses.
         """
-        ui.label("Experience").classes("text-sm font-bold tracking-widest").style(
+        ui.label("Experience").classes("text-sm font-bold tracking-wide").style(
             f"color:{pal.accent}")
         if in_campaign:
             # ⚠ Not built, not hidden: a hidden button keeps its handler. The
@@ -324,7 +292,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         ui.separator()
         rows = viewmod.build_xp_log(ruleset, character)
         if not rows:
-            ui.label("No XP spent yet.").classes("text-xs text-gray-400")
+            ui.label("No XP spent yet.").classes("text-xs text-gray-600")
         for r in rows:
             with ui.row().classes("w-full items-center justify-between no-wrap gap-1"):
                 ui.label(r.label).classes("text-xs")
@@ -337,24 +305,18 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                 xp_controls()
             with ui.card().classes(f"w-full p-3 {pal.card}"):
                 xp_log_card()
-            # Validation is DEMOTED post-lock, not deleted. A clean character shows no
-            # card at all — but a curse that drops an Ability below a known Charm's
-            # requirement is a real post-lock finding (`charm-min-ability`), and the
-            # downward dialog is what makes it easy to cause. Hiding it outright would
-            # blind the player exactly where the new gesture can hurt them.
             view = viewmod.build_sheet_view(ruleset, character)
             if any(i.code != "xp-summary" for i in view.issues):
                 with ui.card().classes(f"w-full p-3 {pal.card}"):
                     ui.label("Validation").classes(
-                        "text-sm font-bold tracking-widest").style(f"color:{pal.accent}")
+                        "text-sm font-bold tracking-wide").style(f"color:{pal.accent}")
                     _issues(view, "✓ Legal")
             return
-        with ui.card().classes(f"w-full p-3 {pal.card}"):
-            ui.label("Live Validation").classes(
-                "text-sm font-bold tracking-widest").style(f"color:{pal.accent}")
+        with ui.card().classes(f"w-full p-3 gap-1 {pal.card}"):
+            bonus_points(pal, validate.bonus_point_breakdown(ruleset, character))
+        with ui.card().classes(f"w-full p-3 gap-2 {pal.card}"):
+            ui.label("Live Validation").classes("text-sm font-bold").style(f"color:{pal.accent}")
             readout()
-        with ui.card().classes(f"w-full p-3 {pal.card}"):
-            bp_log()
 
     # ---- live tally of ability dots spent (updates on every dot click) ----- #
     @ui.refreshable
@@ -568,13 +530,11 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         splat_has_castes = any(cd.exalt_type == character.exalt_type
                                for cd in ruleset.castes.values())
 
-        # caste-info box (left) + identity fields (right). The BP-spend log lives in
-        # the right-hand sticky column under Live Validation, not here.
-        with ui.row().classes("w-full gap-2 no-wrap items-stretch"):
-            with ui.card().classes(f"w-72 flex-none p-3 {pal.card_soft} gap-1"):
+        with ui.row().classes("w-full gap-2 items-stretch flex-col-reverse md:flex-row"):
+            with ui.card().classes(f"w-full md:w-60 xl:w-72 flex-none p-3 {pal.card_soft} gap-1"):
                 if caste_def:
                     ui.label(f"{caste_def.label} {caste_noun}").classes(
-                        "text-sm font-bold tracking-widest").style(f"color:{pal.accent}")
+                        "text-sm font-bold tracking-wide").style(f"color:{pal.accent}")
                     if caste_def.description:
                         ui.label(caste_def.description).classes("text-xs")
                     # A caste sets caste_abilities OR caste_attributes, never both —
@@ -596,16 +556,15 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                     # unknown. The box keeps its place in the row so the identity
                     # fields beside it don't jump width between splats.
                     ui.label(exalt_def.label).classes(
-                        "text-sm font-bold tracking-widest").style(f"color:{pal.accent}")
+                        "text-sm font-bold tracking-wide").style(f"color:{pal.accent}")
                     ui.label("Not one of the Chosen — no caste, no Charms, "
                              "Essence 1.").classes("text-xs")
 
             with ui.column().classes("flex-1 gap-2 min-w-0"):
                 with panel("Identity"):
                     if locked:
-                        ui.label("Caste, Exalt type, origin and Favoured picks are fixed "
-                                 "at the lock — they set the rates every later purchase "
-                                 "is priced at.").classes("text-xs italic text-gray-500")
+                        ui.label("Caste, Exalt type, origin and Favoured picks are fixed at the lock.").classes(
+                            "text-xs italic text-gray-600")
                     with ui.row().classes("w-full gap-3 no-wrap"):
                         ui.input("Name", value=character.name,
                                  on_change=lambda e: (setattr(character, "name", e.value), changed())).classes("flex-1")
@@ -765,9 +724,9 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         # dots beside it. Same for the Ability and Virtue panels below.
         attr_header = viewmod.attribute_budget_summary(ruleset, character) or f"prioritise {ap}"
         with panel("Attributes" if locked else f"Attributes ({attr_header})"):
-            with ui.row().classes("w-full gap-2 no-wrap"):
+            with ui.row().classes("w-full gap-3"):
                 for category, members in validate.ATTRIBUTE_CATEGORIES.items():
-                    with ui.column().classes("flex-1 gap-1"):
+                    with ui.column().classes("flex-1 basis-64 min-w-0 gap-1"):
                         spent_label = ui.label().classes("text-xs font-semibold")
 
                         def show_spent(label=spent_label, members=members, category=category):
@@ -789,15 +748,13 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                                 # its player-chosen Favored Attributes (✦, p.60).
                                 mark = "●" if a in caste_attributes else ("✦" if a in favored_attrs else "")
                                 ui.label(mark).classes("text-xs w-3").style(f"color:{pal.accent}")
-                                ui.label(_label(a.value)).classes("text-sm w-24")
+                                ui.label(_label(a.value)).classes("text-sm flex-1")
                                 trait_info_button(pal, lambda a=a: viewmod.attribute_info(
                                     ruleset, a, character.attributes[a]), a.value)
                                 _breed_pts = breed_bonus.get(a, 0)
                                 if _breed_pts:
                                     ui.label(f"+{_breed_pts} breed").classes(
                                         "text-xs text-gray-500 italic w-14")
-                                else:
-                                    ui.label("").classes("w-14")
                                 # update this column's tally live as its dots change
                                 # The dot row's ceiling is the trait's, not a flat 5:
                                 # Legendary Attribute raises one Attribute and
@@ -818,9 +775,9 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             groups = viewmod.ability_group_defs(ruleset, character.exalt_type)
             calling_marks = viewmod.calling_ability_marks(ruleset, character)
             for start in range(0, len(groups), 3):
-                with ui.row().classes("w-full gap-2 no-wrap"):
+                with ui.row().classes("w-full gap-3"):
                     for group_label, abilities in groups[start:start + 3]:
-                        with ui.column().classes("flex-1 gap-1"):
+                        with ui.column().classes("flex-1 basis-64 min-w-0 gap-1"):
                             if group_label:
                                 ui.label(group_label).classes("text-xs font-semibold").style(f"color:{pal.accent}")
                             for a in abilities:
@@ -839,7 +796,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                                         # No single rating to highlight: the rungs are
                                         # per focus, so the ladder shows unmarked.
                                         trait_info_button(pal, lambda a=a: viewmod.ability_info(ruleset, a), a.value)
-                                        ui.label("↓ per-focus").classes("text-xs text-gray-400")
+                                        ui.label("↓ See Crafts").classes("text-xs text-gray-600")
                                         continue
                                     ui.label(_label(a.value)).classes("text-sm flex-1 truncate")
                                     trait_info_button(pal, lambda a=a: viewmod.ability_info(
@@ -863,7 +820,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             ui.button("Add craft", icon="add", on_click=add_craft).props("flat dense")
 
         # virtues + essence + willpower
-        with ui.row().classes("w-full gap-2 no-wrap items-start"):
+        with ui.row().classes("w-full gap-2 flex-col md:flex-row items-start"):
             with panel("Virtues" if locked else
                        f"Virtues ({b.virtue_dots} dots; ≤{b.virtue_cap_pre_bp} pre-bonus)").classes("flex-1"):
                 for v in VirtueName:
@@ -1026,7 +983,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
 
         # virtue flaw + bonus health levels (e.g. Ox-Body Technique). The Virtue Flaw
         # half is splat-gated: the Dragon-Blooded, Sidereals and Alchemicals have none.
-        with ui.row().classes("w-full gap-2 no-wrap items-start"):
+        with ui.row().classes("w-full gap-2 flex-col md:flex-row items-start"):
             if derive.has_virtue_flaw(ruleset, character):
                 with panel("Virtue Flaw").classes("flex-1"):
                     vf = character.virtue_flaw
@@ -1054,7 +1011,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                         ui.label(f"Limit Break: {picked.limit_break}").classes(
                             "text-xs opacity-70").props('data-testid="vf-limit-break"')
             with panel("Bonus health levels per tier (charms raise, curses lower)").classes("flex-1"):
-                with ui.row().classes("w-full gap-3 no-wrap"):
+                with ui.row().classes("w-full gap-2"):
                     for p in (0, -1, -2, -4):
                         total = health_actions.level_total(character, p)
                         ui.number(label=("-0" if p == 0 else str(p)), value=total, min=0, max=20, format="%d",
@@ -1072,7 +1029,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             _charm_hdr = f"Charms ({validate.charm_pick_count(ruleset, character)})"
         view = viewmod.build_sheet_view(ruleset, character)
         _ep_hdr = f" & Elemental Powers ({len(view.elemental_powers)})" if view.elemental_powers else ""
-        with panel(f"{_charm_hdr} & Spells ({len(character.spells)}){_ep_hdr} — edit via the picker"):
+        with panel(f"{_charm_hdr} & Spells ({len(character.spells)}){_ep_hdr} — edit in Charms"):
             for c in view.charms:
                 ui.label(f"{c.name} · {c.category}").classes("text-xs")
             for s in view.spells:
@@ -1325,15 +1282,17 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
     # ---- layout: editor on the left, sticky readout on the right ---------- #
     if with_header:
         ui.add_head_html(pal.head_style())
-    with ui.row().classes("w-full max-w-7xl mx-auto gap-4 p-4 items-start no-wrap"):
-        with ui.column().classes("flex-1 gap-2"):
+    with ui.row().classes("w-full max-w-7xl mx-auto gap-4 md:px-4 items-start flex-col lg:flex-row lg:flex-nowrap"):
+        with ui.column().classes("w-full min-w-0 lg:flex-1 gap-3"):
             if with_header:
                 with ui.row().classes("w-full items-center justify-between"):
                     ui.label("Chargen Editor").classes("text-xl font-bold")
                     ui.button("Save", icon="save", on_click=save).props(
                         f"color={pal.button}").mark("tab-save")
             body()
-        with ui.column().classes("w-80 gap-2 sticky top-4"):
+        with ui.column().classes(
+                "w-full lg:w-72 xl:w-80 gap-3 lg:sticky lg:top-20 "
+                "lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"):
             side_column()
 
     # Returned so a test can open the post-lock downward dialog without simulating a

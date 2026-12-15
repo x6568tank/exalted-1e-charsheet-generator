@@ -113,12 +113,22 @@ def dot_track(pal, on_change=None, *, buy=None):
     return dots
 
 
+def bonus_points(pal, bd) -> None:
+    with ui.row().classes("w-full items-baseline justify-between gap-1"):
+        ui.label("Bonus Points").classes("text-sm font-bold").style(f"color:{pal.accent}")
+        color = "text-red-800" if bd.over_budget else "text-green-800"
+        ui.label(f"{bd.total} / {bd.available} spent").classes(f"text-sm font-semibold {color}")
+    for line in bd.lines:
+        if line.points:
+            with ui.row().classes("w-full justify-between text-xs"):
+                ui.label(line.domain)
+                ui.label(str(line.points))
+
+
 def panel_card(pal, title: str):
-    """A soft-backed titled card — the editor's section container, shared with the
-    Advantages tab for the same reason `dot_track` is."""
-    card = ui.card().classes(f"w-full p-3 {pal.card_soft}")
+    card = ui.card().classes(f"w-full p-3 gap-2 {pal.card_soft}")
     with card:
-        ui.label(title).classes("text-xs font-bold tracking-widest").style(f"color:{pal.accent}")
+        ui.label(title).classes("text-sm font-bold tracking-wide").style(f"color:{pal.accent}")
     return card
 
 

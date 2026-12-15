@@ -75,9 +75,8 @@ class HomeCampaigns:
         with ui.dialog() as dialog, ui.card().classes(
                 f"w-[28rem] p-4 gap-2 {self.pal.card_solid}"):
             ui.label("New campaign").classes("text-base font-bold")
-            ui.label("You are its Storyteller. Players join with a code, and you "
-                     "approve each request.").classes("text-xs")
-            name = ui.input("Name").classes("w-full").mark("campaign-name")
+            ui.label("As Storyteller, you share the join code and approve requests.").classes("text-sm")
+            name = ui.input("Campaign name").props("autofocus").classes("w-full").mark("campaign-name")
 
             def create() -> None:
                 try:
@@ -90,9 +89,9 @@ class HomeCampaigns:
 
             name.on("keydown.enter", create)
             with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
                 ui.button("Create", on_click=create).props(
-                    f"color={self.pal.button}").mark("campaign-create")
+                    f"no-caps color={self.pal.button}").mark("campaign-create")
         dialog.open()
 
     def open_join(self, bases: dict[str, str], base_id: str | None = None) -> None:
@@ -103,16 +102,14 @@ class HomeCampaigns:
         with ui.dialog() as dialog, ui.card().classes(
                 f"w-[28rem] p-4 gap-2 {self.pal.card_solid}"):
             ui.label("Join a campaign").classes("text-base font-bold")
-            ui.label("Ask the Storyteller for the code. The Storyteller approves "
-                     "each request. An approval makes a campaign copy of the "
-                     "character that you bring.").classes("text-xs")
-            code = ui.input("Code").classes("w-full").props(
-                "autocapitalize=characters").mark("join-code")
-            choice = ui.select(options, value=start, label="Bring").classes(
+            ui.label("Get a code from the Storyteller. Approval creates a copy of any character you bring.").classes(
+                "text-sm")
+            code = ui.input("Join code").classes("w-full").props(
+                "autofocus autocapitalize=characters spellcheck=false").mark("join-code")
+            choice = ui.select(options, value=start, label="Character").classes(
                 "w-full").mark("join-base")
             if not bases:
-                ui.label("You have no base character. Finish and lock a character "
-                         "to bring it, or join to watch.").classes("text-xs opacity-70")
+                ui.label("Join to watch, or lock a character first to play.").classes("text-sm opacity-75")
 
             def send() -> None:
                 base = None if choice.value == WATCH else choice.value
@@ -124,13 +121,13 @@ class HomeCampaigns:
                 dialog.close()
                 self.refresh()
                 ui.notify("Added to the campaign." if request.approved else
-                          "Request sent. It waits for the Storyteller.",
+                          "Request sent to the Storyteller.",
                           type="positive" if request.approved else "info")
 
             with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
                 ui.button("Send request", on_click=send).props(
-                    f"color={self.pal.button}").mark("join-send")
+                    f"no-caps color={self.pal.button}").mark("join-send")
         dialog.open()
 
     # ---- the section -------------------------------------------------------- #
@@ -151,8 +148,7 @@ class HomeCampaigns:
                 ui.button("New campaign", icon="add", on_click=self.open_new).props(
                     f"dense no-caps color={pal.button}").mark("home-new-campaign")
         if not tables:
-            ui.label("Run a campaign with New campaign, or join one with the code "
-                     "that its Storyteller gives you.").classes("text-sm opacity-70")
+            ui.label("Start a campaign or join with a Storyteller’s code.").classes("text-sm opacity-70")
         with chrome.grid():
             for table in tables:
                 mine = [names.get(row.id, "?") for row in rows if row.table_id == table.id]
@@ -188,18 +184,18 @@ class HomeCampaigns:
             with ui.link(target=table_url(table.id)).classes(
                     "w-full no-underline text-inherit px-3 pt-2 pb-2 hover:bg-black/5"):
                 with ui.row().classes("w-full items-start justify-between no-wrap gap-2"):
-                    ui.label(table.name).classes("text-base font-bold truncate min-w-0")
-                    ui.badge("Storyteller" if is_st else "Player").props("outline").style(
+                    ui.label(table.name).classes("text-base font-bold break-words min-w-0")
+                    ui.badge("Storyteller" if is_st else "Player", color=None).props("outline").style(
                         f"color:{pal.accent}")
                 if mine:
-                    ui.label("Your characters: " + ", ".join(mine)).classes("text-sm")
+                    ui.label("Your characters: " + ", ".join(mine)).classes("text-sm break-words")
                 elif not is_st:
                     ui.label("Watching").classes("text-sm opacity-80")
                 ui.label(_plural(members, "member", "members")).classes(
                     "text-xs opacity-60")
                 if is_st:
-                    ui.label(f"Code {table.join_code}").classes(
-                        "text-xs font-mono opacity-80 pt-1")
+                    ui.label(f"Join code  {table.join_code}").classes(
+                        "text-sm font-mono font-semibold pt-1")
                     waiting = len(self.tables.pending(self.user_id, table.id))
                     if waiting:
                         ui.label(_plural(waiting, "request waiting", "requests waiting")) \

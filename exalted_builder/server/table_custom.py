@@ -85,9 +85,8 @@ def _build(tables: TableStore, store: CharacterStore, rulesets: Rulesets,
     # width, as on `/home`. Each viewer has an editor, thus the page has no limit.
     with ui.column().classes("w-full px-4 py-2 gap-4"):
         if is_st:
-            ui.label("The homebrew of this campaign. Each character in it can buy these "
-                     "rows. Players propose rows from their own libraries; you approve "
-                     "them in the ST tab.").classes("text-sm opacity-80")
+            ui.label("All campaign characters can use this homebrew. Review player proposals in the ST tab.").classes(
+                "text-sm opacity-80")
             custom_mod.build_custom(rulesets.for_table(table.id), custom_dir=folder,
                                     with_header=False, show_path=False,
                                     reload=lambda: rulesets.reload_table(table.id))
@@ -102,9 +101,8 @@ def _build(tables: TableStore, store: CharacterStore, rulesets: Rulesets,
             return problems
 
         with ui.column().classes("w-full gap-1 pt-4").mark("table-member-editor"):
-            ui.label("WRITE A NEW ROW").classes("text-xs font-bold tracking-wide")
-            ui.label("A row that you save here goes to your own library, as on your "
-                     "Homebrew page. Then propose it above.").classes("text-sm opacity-80")
+            ui.label("NEW HOMEBREW").classes("text-xs font-bold tracking-wide")
+            ui.label("Save to your library, then propose it above.").classes("text-sm opacity-80")
             custom_mod.build_custom(rulesets.for_account(user_id),
                                     custom_dir=store.custom_dir(user_id),
                                     with_header=False, show_path=False, reload=reload)
@@ -113,8 +111,7 @@ def _build(tables: TableStore, store: CharacterStore, rulesets: Rulesets,
 def _read_only(pal, folder) -> None:
     """The rows of the campaign, with their text. No editor."""
     ui.label("Campaign homebrew").classes("text-lg font-bold").style(f"color:{pal.accent}")
-    ui.label("The Storyteller keeps this list. Propose a row of your own library "
-             "below.").classes("text-sm opacity-80")
+    ui.label("Propose homebrew from your library for Storyteller approval.").classes("text-sm opacity-80")
     shown = False
     for kind, label in _KIND_LABELS.items():
         rows = sorted(_rows(folder, kind), key=lambda r: str(r.get("name") or r["id"]))
@@ -160,8 +157,8 @@ def _from_library(pal, tables: TableStore, store: CharacterStore,
                               ).props(f"dense no-caps size=sm color={pal.button}").mark(
                         f"table-propose-{kind}-{row_id}")
         if not offered:
-            ui.label("Your library has nothing that the campaign does not have."
-                     ).classes("text-sm opacity-70")
+            ui.label("No new items to propose." if not is_st else "No new items to add.").classes(
+                "text-sm opacity-70")
         proposals = homebrew.proposals_by(user_id, table.id)
         if proposals:
             with ui.column().classes("w-full gap-1 pt-2").mark("table-my-proposals"):

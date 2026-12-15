@@ -337,7 +337,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         with ui.dialog() as dialog, ui.card():
             ui.label("Save character").classes("text-lg font-bold")
             ui.label("Downloads to your browser's download folder.").classes("text-sm text-gray-600")
-            name_input = ui.input("File name", value=default_name).classes("w-96")
+            name_input = ui.input("File name", value=default_name).classes("w-96 max-w-full")
             with ui.row():
                 ui.button("Cancel", on_click=dialog.close).props("flat")
                 ui.button("Download", icon="download",
@@ -370,12 +370,8 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         default = pdf.suggested_filename(viewmod.build_sheet_view(ruleset, ctx.character))
         with ui.dialog() as dialog, ui.card().classes("gap-2"):
             ui.label("Export character sheet").classes("text-lg font-bold")
-            ui.label("A print-ready PDF of the Sheet tab.").classes(
-                "text-sm text-gray-600")
-            # Paper size is a per-export choice (the human's call), not a stored
-            # setting — so it is asked here rather than living in HouseRules.
             paper = ui.radio(list(pdf.PAPER_SIZES), value="A4").props("inline")
-            name_input = ui.input("File name", value=default).classes("w-96")
+            name_input = ui.input("File name", value=default).classes("w-96 max-w-full")
             with ui.row():
                 ui.button("Cancel", on_click=dialog.close).props("flat")
                 ui.button("Export PDF", icon="picture_as_pdf",
@@ -465,7 +461,7 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
     def confirm_new() -> None:
         with ui.dialog() as dialog, ui.card():
             ui.label("Start a new character?").classes("text-lg font-bold")
-            ui.label("Any unsaved changes to the current character will be lost.").classes("text-sm")
+            ui.label("You’ll lose unsaved changes.").classes("text-sm")
             with ui.row():
                 ui.button("Cancel", on_click=dialog.close).props("flat")
                 ui.button("New character", on_click=lambda: new_character(dialog)).props(f"color={_pal().button}")
@@ -517,14 +513,14 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         with ui.dialog() as dialog, ui.card().classes("gap-2"):
             ui.label("Load a character").classes("text-lg font-bold")
             ui.upload(label="Choose a .character.json file", auto_upload=True,
-                      on_upload=lambda e: _on_upload(e, dialog)).classes("w-96")
+                      on_upload=lambda e: _on_upload(e, dialog)).classes("w-96 max-w-full")
             # ⚠ Desktop only. On a hosted run the path is a path on the SERVER: a
             # player could open the save of a different account, and the auto-save
             # then writes to it. See tests/test_hosted_save.py.
             if not hosted:
                 ui.label("…or load by path:").classes("text-xs text-gray-600 mt-2")
                 path_input = ui.input("Path to .character.json", value=str(ctx.save_path)) \
-                    .classes("w-96").mark("load-by-path")
+                    .classes("w-96 max-w-full").mark("load-by-path")
             with ui.row():
                 ui.button("Cancel", on_click=dialog.close).props("flat")
                 if not hosted:
@@ -557,10 +553,8 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
             return "Campaign copy"
         return "Locked" if ctx.character.chargen_locked else "Draft"
 
-    with ui.header().classes("items-center justify-between px-4 no-wrap") as header_el:
-        # The left side says WHICH character this is. With several characters an
-        # account cannot tell the pages apart by the splat alone.
-        with ui.row().classes("items-center gap-1 no-wrap min-w-0"):
+    with ui.header().classes("items-center justify-between px-2 sm:px-4 py-2 gap-1 md:flex-nowrap") as header_el:
+        with ui.row().classes("items-center gap-1 no-wrap min-w-0 w-full md:w-auto"):
             if top_bar_menu is not None:
                 top_bar_menu()
             if home_path is not None:
@@ -571,32 +565,23 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
             title_label = ui.label().classes("text-lg font-bold text-white truncate")
             title_label.bind_text_from(
                 ctx, "character", backward=lambda c: c.name or "Unnamed character")
-            subtitle_label = ui.label().classes("text-xs text-white opacity-80 ml-2")
-        with ui.row().classes("items-center gap-2 no-wrap"):
+            subtitle_label = ui.label().classes("text-xs text-white opacity-90 ml-2 shrink-0")
+        with ui.row().classes("items-center gap-0 sm:gap-2 shrink-0"):
             if home_path is None:
-                # Always present: the party page is where characters are ADDED to a
-                # party, so gating this on a non-empty party would make an empty one
-                # unreachable — the only way in would be typing the URL.
                 ui.button("Party", icon="groups", on_click=go_to_party).props(
-                    "flat color=white").mark("top-bar-party").tooltip(
+                    "flat dense no-caps color=white").mark("top-bar-party").tooltip(
                     "Storyteller view — track the whole party at once")
                 ui.button("New", icon="note_add", on_click=confirm_new).props(
-                    "flat color=white").mark("top-bar-new")
-            # ⚠ The mark is the handle a test clicks. `find("Save")` also matches
-            # "Save As" and the dialog buttons, and `find(...).elements` is an
-            # unordered set, thus the click would be ambiguous.
+                    "flat dense no-caps color=white").mark("top-bar-new")
             ui.button("Save", icon="save",
-                      on_click=save).props("flat color=white").mark("top-bar-save")
-            # Only the lock action that applies is shown. `_apply_chrome` switches
-            # them, because a lock and an unlock both refresh the content.
+                      on_click=save).props("flat dense no-caps color=white").mark("top-bar-save")
             lock_button = ui.button("Finish & Lock", icon="lock", on_click=finish).props(
-                "flat color=white").mark("top-bar-lock")
+                "flat dense no-caps color=white").mark("top-bar-lock")
             unlock_button = None if in_campaign else ui.button(
                 "Unlock", icon="lock_open", on_click=unlock).props(
-                "flat color=white").mark("top-bar-unlock")
-            # The file actions that are not Save, in one menu.
-            with ui.button(icon="more_vert").props("flat round color=white").tooltip(
-                    "More: download, load, print" + (", log out" if hosted else "")):
+                "flat dense no-caps color=white").mark("top-bar-unlock")
+            with ui.button(icon="more_vert").props(
+                    'flat round color=white aria-label="More actions"').tooltip("More actions"):
                 with ui.menu():
                     if hosted:
                         # On the desktop, Save is already the download. Section 5.1c.
@@ -639,15 +624,15 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
     # where a name reads badly on the bar, the LABEL differs — see Combos/Arrays.
     _LABELS = {"ST": "ST Options"}
     if campaign_draft is not None:
-        ui.label(f"For {campaign_draft}: built under its house rules, and sent to its "
-                 "Storyteller when you Finish & Lock.").classes(
+        ui.label(f"{campaign_draft} house rules apply. Finish & Lock sends this draft "
+                 "to the Storyteller.").classes(
             f"w-full text-sm px-3 py-1 rounded {_pal().card_soft}").mark(
             "draft-for-campaign")
     # ⚠ On a hosted character page the homebrew library is on /home: it belongs to
     # the account, or to the campaign. Do not build the Custom tab there. A hidden
     # tab is not a gate: a browser can send its name in the value event.
     has_custom = home_path is None
-    with ui.tabs(value="Edit").classes("w-full") as tab_bar:
+    with ui.tabs(value="Edit").props("dense no-caps inline-label").classes("w-full") as tab_bar:
         tabs = {name: ui.tab(name, label=_LABELS.get(name, name), icon=_ICONS[name])
                 for name in _TABS if has_custom or name != "Custom"}
     tab_bar.on_value_change(lambda e: _on_tab_change(e.value))

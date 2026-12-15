@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Callable, Optional, Sequence
+from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
@@ -63,6 +64,7 @@ class Row:
     cells: list[str]
     group: str = ""                       # the heading that the row is under
     accent: str = ""                      # a CSS colour for the heading, "" for none
+    tree_href: str = ""
 
 
 @dataclass
@@ -109,6 +111,7 @@ class EntryPage:
     rows: list[Row] = field(default_factory=list)
     # The Exalt type whose builder palette the page takes. "" for the default.
     theme: str = ""
+    tree_href: str = ""
 
 
 @dataclass
@@ -165,9 +168,15 @@ def excerpt(text: str, limit: int = EXCERPT_LENGTH) -> str:
     return text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
 
+def _search_rank(term: str, row: Row) -> tuple[bool, bool]:
+    return row.title.casefold() != term, not _matches(term, row.title)
+
+
 def _page(section: str, title: str, filters: list[Filter], query: str,
           columns: list[str], rows: Sequence[Row], page: int) -> ListPage:
     """Cut `rows` to page `page` and return the list page."""
+    if term := query.strip().casefold():
+        rows = sorted(rows, key=lambda row: _search_rank(term, row))
     pages = max(1, -(-len(rows) // PAGE_SIZE))
     page = min(max(1, page), pages)
     start = (page - 1) * PAGE_SIZE
@@ -205,6 +214,8 @@ def category_label(ruleset: RuleSet, category: str) -> str:
     A martial-arts category gives its authored style name. Another category gives
     the title case of the part after the last colon.
     """
+    if category == "martial_arts:enlightenment":
+        return "Enlightenment"
     if category.startswith(_MA_PREFIX):
         return view._style_label(category, ruleset)
     return view._label(category.split(":")[-1])
@@ -237,13 +248,55 @@ def _book_charms(ruleset: RuleSet) -> list:
     return [c for c in ruleset.charms.values() if not c.virtual]
 
 
+def tree_url(category: str, splat: str, *, focus: str = "", tree: bool = True) -> str:
+    if category.startswith(_MA_PREFIX):
+        path = style_href(category)
+        params = {}
+    else:
+        path = "/wiki/charms"
+        params = {"splat": splat, "category": category}
+    if tree:
+        params["tree"] = "1"
+    if focus:
+        params["focus"] = focus
+    return path + ("?" + urlencode(params) if params else "")
+
+
+@dataclass
+class TreeNode:
+    id: str
+    name: str
+    href: str
+    external: bool
+    parents: list[list[str]]
+    counts: list[str]
+
+
+def charm_tree(ruleset: RuleSet, category: str, splat: str = "") -> list[TreeNode]:
+    style = category.startswith(_MA_PREFIX)
+    members = {c.id for c in _book_charms(ruleset)
+               if c.category == category and (style or c.exalt_type == splat)}
+    included = members | view.external_prerequisites(ruleset, members)
+    nodes = []
+    for charm in ruleset.charms.values():
+        if charm.id not in included or charm.virtual:
+            continue
+        groups = view.charm_prerequisite_links(ruleset, charm)
+        parents = [[cid for _, cid in group if cid in included] for group in groups]
+        counts = [name for group in groups for name, cid in group if not cid]
+        nodes.append(TreeNode(charm.id, charm.name, charm_href(charm.id), charm.id not in members,
+                              [group for group in parents if group], counts))
+    return nodes
+
+
 def charm_row(ruleset: RuleSet, charm, *, group: str = "") -> Row:
     """Return the table row of `charm`. The cells match `CHARM_COLUMNS`."""
     requirement, _ = view.charm_requirements(ruleset, charm)
     return Row(href=charm_href(charm.id), title=charm.name,
                cells=[charm.type.value, view._cost_str(charm.cost), charm.duration,
                       requirement],
-               group=group, accent=splat_accent(charm.exalt_type) if group else "")
+               group=group, accent=splat_accent(charm.exalt_type) if group else "",
+               tree_href=tree_url(charm.category, charm.exalt_type) if group else "")
 
 
 def charm_list(ruleset: RuleSet, *, splat: str = "", category: str = "",
@@ -307,7 +360,8 @@ def charm_page(ruleset: RuleSet, charm_id: str) -> Optional[EntryPage]:
                      accent=splat_accent(charm.exalt_type), facts=facts,
                      paragraphs=_paragraphs(view._charm_description(charm)),
                      source=view.source_label(charm.source), prerequisites=prerequisites,
-                     theme=charm.exalt_type)
+                     theme=charm.exalt_type,
+                     tree_href=tree_url(charm.category, charm.exalt_type, focus=charm.id))
 
 
 # --------------------------------------------------------------------------- #
@@ -333,7 +387,7 @@ def _style_categories(ruleset: RuleSet) -> list[str]:
 
 
 def _tier_heading(tier: str) -> str:
-    return f"{tier} styles" if tier else "Styles with no printed tier"
+    return f"{tier} styles" if tier else "Other"
 
 
 def style_list(ruleset: RuleSet, *, tier: str = "", query: str = "",
@@ -376,7 +430,8 @@ def style_page(ruleset: RuleSet, slug: str) -> Optional[EntryPage]:
     tier = style.tier if style else ""
     return EntryPage(
         section="martial-arts", title=category_label(ruleset, category),
-        kicker=f"{tier} martial art" if tier else "Martial art",
+        tree_href=tree_url(category, "") if charms else "",
+        kicker=f"{tier} martial art" if tier else "Martial Arts",
         facts=[], paragraphs=_paragraphs(style.preamble) if style else [],
         source=style.source_label if style else "",
         extra_title="Style mechanics" if style and style.mechanics else "",
@@ -1236,6 +1291,9 @@ def search_all(ruleset: RuleSet, query: str, limit: int = 12) -> list[tuple[List
         if result.total:
             result.rows = result.rows[:limit]
             results.append((result, f"/wiki/{result.section}"))
+    if limit > 0:
+        term = query.strip().casefold()
+        results.sort(key=lambda pair: _search_rank(term, pair[0].rows[0]))
     return results
 
 

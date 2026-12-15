@@ -341,7 +341,7 @@ class BoardPanel:
                 "w-full items-center gap-1 px-2 py-1 flex-wrap").style(
                 "border-bottom:1px solid #d6c7a1;background:#faf3e2")
             self.stage = ui.element("div").classes(
-                "relative w-full flex-1 min-h-[20rem]").mark("board-stage")
+                "relative w-full flex-1 min-h-32").mark("board-stage")
             self.dialog_host = ui.element("div")
         self.draw_toolbar()
 
@@ -386,7 +386,7 @@ class BoardPanel:
     def draw_toolbar(self) -> None:
         self.toolbar.clear()
         with self.toolbar:
-            ui.label("BOARD").classes("text-xs font-bold tracking-widest opacity-50 pr-2")
+            ui.label("BOARD").classes("hidden sm:block text-xs font-bold tracking-wide opacity-70 pr-1")
             if not self.session.edit:
                 ui.label("You are watching.").classes("text-xs italic opacity-60") \
                     .mark("board-watching")
@@ -401,12 +401,13 @@ class BoardPanel:
                         ).classes("bg-black/10" if active else "").mark(f"board-tool-{key}"):
                     ui.tooltip(tip)
             ui.separator().props("vertical")
-            for colour in COLOURS:
-                ring = "3px solid #111" if colour == self.colour else "1px solid #0004"
-                ui.element("div").classes("w-5 h-5 rounded-full cursor-pointer shrink-0") \
-                    .style(f"background:{colour};border:{ring}").on(
-                    "click", lambda c=colour: self.set_style(colour=c)).mark(
-                    f"board-colour-{colour[1:]}")
+            with ui.row().classes("items-center gap-1 no-wrap"):
+                for colour in COLOURS:
+                    ring = "3px solid #111" if colour == self.colour else "1px solid #0004"
+                    ui.element("div").classes("w-5 h-5 rounded-full cursor-pointer shrink-0") \
+                        .style(f"background:{colour};border:{ring}").on(
+                        "click", lambda c=colour: self.set_style(colour=c)).mark(
+                        f"board-colour-{colour[1:]}")
             ui.select({w: name for name, w in WIDTHS}, value=self.width,
                       on_change=lambda e: self.set_style(width=e.value)).props(
                 "dense borderless options-dense").classes("w-20 text-xs").mark(
@@ -415,13 +416,14 @@ class BoardPanel:
                         on_change=lambda e: self.set_style(fill=e.value)).props(
                 "dense size=xs").classes("text-xs").mark("board-fill")
             ui.separator().props("vertical")
-            for command, icon, tip in (("delete", "delete", "Delete the selection"),
-                                       ("front", "flip_to_front", "Bring to front"),
-                                       ("back", "flip_to_back", "Send to back")):
-                with ui.button(icon=icon, on_click=lambda c=command: ui.run_javascript(
-                        f"ExBoard.command({json.dumps(c)})")).props(
-                        "dense flat round size=sm color=grey-8").mark(f"board-{command}"):
-                    ui.tooltip(tip)
+            with ui.row().classes("items-center gap-1 no-wrap"):
+                for command, icon, tip in (("delete", "delete", "Delete the selection"),
+                                           ("front", "flip_to_front", "Bring to front"),
+                                           ("back", "flip_to_back", "Send to back")):
+                    with ui.button(icon=icon, on_click=lambda c=command: ui.run_javascript(
+                            f"ExBoard.command({json.dumps(c)})")).props(
+                            "dense flat round size=sm color=grey-8").mark(f"board-{command}"):
+                        ui.tooltip(tip)
             ui.space()
             self._fit_button()
             if self.session.is_st:

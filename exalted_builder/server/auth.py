@@ -69,8 +69,7 @@ USERNAME = "username"
 LOGIN_EPOCH = "login_epoch"
 
 # Why an account needs an email. The signup form and `/account` show it.
-NO_EMAIL_NOTE = ("Without an email, you cannot prove the account is yours if you "
-                 "forget the password.")
+NO_EMAIL_NOTE = "Without email, you cannot prove ownership after losing your password."
 
 # The attribute of `app.state` that holds the account database. `register_auth_pages`
 # sets it. The desktop has no accounts and does not set it: then no login epoch is
@@ -324,13 +323,13 @@ def register_auth_pages(db_path: Path, throttle: LoginThrottle | None = None) ->
             return RedirectResponse(target, status_code=303)
 
         with form_frame("login"):
-            form_heading("Log in", "Build characters and keep them on the server.")
-            username = ui.input("Username").props("autofocus").classes(
-                "w-full").mark("login-username")
+            form_heading("Log in", "Access your characters and campaigns.")
+            username = ui.input("Username").props(
+                "autofocus autocomplete=username autocapitalize=none spellcheck=false").classes("w-full").mark("login-username")
             password = ui.input("Password", password=True,
-                                password_toggle_button=True).classes(
-                "w-full").mark("login-password")
-            error = ui.label().classes("text-negative q-mt-xs")
+                                password_toggle_button=True).props(
+                "autocomplete=current-password").classes("w-full").mark("login-password")
+            error = ui.label().props("role=alert").classes("text-negative q-mt-xs")
 
             async def submit() -> None:
                 name = db.normalise_username(username.value or "")
@@ -351,41 +350,41 @@ def register_auth_pages(db_path: Path, throttle: LoginThrottle | None = None) ->
                 ui.navigate.to(target)
 
             password.on("keydown.enter", submit)
-            ui.button("Log in", icon="login", on_click=submit).props("unelevated").classes(
+            ui.button("Log in", icon="login", on_click=submit).props("unelevated no-caps").classes(
                 "w-full q-mt-md").mark("login-submit")
             signup = site.esc(f"/signup?redirect_to={quote(target, safe='/')}")
-            with form_aside([f'No account? <a href="{signup}">Make an account</a>.']):
+            with form_aside([f'No account? <a href="{signup}">Create an account</a>']):
                 contact = config.admin_contact()
                 if contact:
                     ui.label(f"Forgot your password? Email {contact}.").classes(
                         "muted").mark("login-contact")
         return None
 
-    @ui.page("/signup", title="Make an account — Exalted 1e")
+    @ui.page("/signup", title="Create an account — Exalted 1e")
     def signup_page(redirect_to: str = HOME_PATH):
         target = safe_target(redirect_to)
         if current_user_id() is not None:
             return RedirectResponse(target, status_code=303)
 
         with form_frame("signup"):
-            form_heading("Make an account", "An account keeps your characters on the server.")
-            username = ui.input("Username").props("autofocus").classes(
-                "w-full").mark("signup-username")
+            form_heading("Create an account", "Save characters and join campaigns.")
+            username = ui.input("Username").props(
+                "autofocus autocomplete=username autocapitalize=none spellcheck=false").classes("w-full").mark("signup-username")
             username.props["hint"] = f"{db.USERNAME_RULE} Case-sensitive."
-            email = ui.input("Email (optional)").classes(
+            email = ui.input("Email (optional)").props("autocomplete=email type=email").classes(
                 "w-full q-mt-sm").mark("signup-email")
             email.props["hint"] = NO_EMAIL_NOTE
             password = ui.input("Password", password=True,
-                                password_toggle_button=True).classes(
-                "w-full q-mt-sm").mark("signup-password")
+                                password_toggle_button=True).props(
+                "autocomplete=new-password").classes("w-full q-mt-sm").mark("signup-password")
             password.props["hint"] = f"At least {db.MIN_PASSWORD_LENGTH} characters."
-            confirm = ui.input("Password again", password=True).classes(
+            confirm = ui.input("Confirm password", password=True).props("autocomplete=new-password").classes(
                 "w-full q-mt-sm").mark("signup-confirm")
-            error = ui.label().classes("text-negative q-mt-xs")
+            error = ui.label().props("role=alert").classes("text-negative q-mt-xs")
 
             async def submit() -> None:
                 if (password.value or "") != (confirm.value or ""):
-                    error.text = "The two passwords are different."
+                    error.text = "Passwords don’t match."
                     return
                 try:
                     user_id = await run.io_bound(
@@ -398,10 +397,10 @@ def register_auth_pages(db_path: Path, throttle: LoginThrottle | None = None) ->
                 ui.navigate.to(target)
 
             confirm.on("keydown.enter", submit)
-            ui.button("Make account", icon="person_add", on_click=submit).props(
-                "unelevated").classes("w-full q-mt-md").mark("signup-submit")
+            ui.button("Create account", icon="person_add", on_click=submit).props(
+                "unelevated no-caps").classes("w-full q-mt-md").mark("signup-submit")
             login = site.esc(login_url(target))
-            form_aside([f'Have an account? <a href="{login}">Log in</a>.'])
+            form_aside([f'Have an account? <a href="{login}">Log in</a>'])
         return None
 
     @ui.page("/logout")

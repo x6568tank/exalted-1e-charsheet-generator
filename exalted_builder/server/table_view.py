@@ -345,37 +345,49 @@ class _TableView:
         pal = self.pal
         ui.query("body").style(f"background:{pal.bg};color:{pal.ink}")
         # The page holds work in progress, thus the wiki opens in a new tab.
-        drawer = chrome.nav_drawer(pal, live=True)
-        with ui.header().classes("items-center justify-between px-4 py-1").style(
+        drawer = chrome.table_menu(pal)
+        with ui.header().classes("items-center justify-between px-2 sm:px-4 py-1 gap-1 lg:flex-nowrap").style(
                 f"background:{pal.accent}"):
-            with ui.row().classes("items-center gap-1 no-wrap min-w-0"):
+            with ui.row().classes("items-center gap-1 no-wrap min-w-0 flex-1 basis-44"):
                 chrome.menu_button(drawer)
-                chrome.home_button()
-                ui.label("›").classes("text-white/70")
+                with ui.row().classes("hidden sm:flex items-center gap-1 no-wrap"):
+                    chrome.home_button()
+                    ui.label("›").classes("text-white/70")
                 ui.label(self.table.name).classes(
                     "text-lg font-bold text-white truncate").mark("table-title")
                 ui.label("Storyteller" if self.is_st else "Player").classes(
-                    "text-xs text-white/80 pl-2").mark("table-role")
-            self.top_right = ui.row().classes("items-center gap-2 no-wrap")
+                    "hidden sm:block text-xs text-white/90 pl-1 shrink-0").mark("table-role")
+            self.top_right = ui.row().classes(
+                "items-center justify-end gap-1 no-wrap shrink-0 max-w-full")
 
-        self.main = ui.element("div").classes(
-            "w-full flex flex-col md:flex-row gap-3 p-3 md:items-stretch "
-            "md:h-[calc(100vh-56px)]")
+        ui.add_css("""
+            .nicegui-content { padding: 0; position: absolute; inset: 0; }
+            .table-tabs .q-tab { min-width: 0; padding-inline: 8px; }
+        """)
+        self.party_drawer = ui.left_drawer(bordered=True).mark("party-drawer")
+        self.tools_drawer = ui.right_drawer(bordered=True).mark("tools-drawer")
+        for panel, title in ((self.party_drawer, "Party"), (self.tools_drawer, "Table tools")):
+            panel.props("breakpoint=1023 width=304").classes("p-3 gap-2").style(
+                f"background:{pal.bg};color:{pal.ink}")
+            with panel, ui.row().classes("w-full items-center justify-between lg:hidden"):
+                ui.label(title).classes("font-semibold text-base")
+                ui.button(icon="close", on_click=panel.hide).props(
+                    f'flat dense round color={pal.button} aria-label="Close {title}"')
+        with self.party_drawer:
+            self.rail = ui.column().classes("w-full gap-2")
+            self.sides = ui.column().classes("w-full gap-2")
+        with self.tools_drawer:
+            self._right_rail()
+
+        self.main = ui.column().classes("w-full h-full flex-nowrap gap-1 p-2 lg:p-3")
         with self.main:
-            with ui.element("div").classes(
-                    "w-full md:w-[19rem] md:shrink-0 md:overflow-y-auto flex flex-col gap-2 "
-                    "md:pr-1"):
-                self.rail = ui.column().classes("w-full gap-2")
-                self.sides = ui.column().classes("w-full gap-2")
-            with ui.element("div").classes("flex-1 min-w-0 min-h-[16rem] flex flex-col"):
-                self._board()
-            with ui.element("div").classes(
-                    "w-full md:w-[19rem] md:shrink-0 flex flex-col gap-1 md:overflow-y-auto"):
-                self._right_rail()
-
-            # ⚠ The dialogs of the roster go here. A dialog in an element that a
-            # repaint clears is deleted, and the poll repaints the rails.
-            self.dialog_host = ui.element("div")
+            with ui.row().classes("w-full items-center justify-between lg:hidden"):
+                ui.button("Party", icon="chevron_right", on_click=self.party_drawer.show).props(
+                    f"flat dense no-caps color={pal.button}").mark("open-party")
+                ui.button("Table tools", on_click=self.tools_drawer.show).props(
+                    f"flat dense no-caps icon-right=chevron_left color={pal.button}").mark("open-tools")
+            self._board()
+            self.dialog_host = ui.element("div").classes("contents")
 
         copies = self.copies()
         self._structure = self.structure(copies)
@@ -403,6 +415,8 @@ class _TableView:
         if self.board_panel is not None:
             self.board_panel.close()
         self.top_right.clear()
+        self.party_drawer.delete()
+        self.tools_drawer.delete()
         self.main.clear()
         with self.main:
             with ui.column().classes("p-4 gap-2").mark("table-gone"):
@@ -456,22 +470,22 @@ class _TableView:
                 ui.select(options, value=chosen.id if chosen else SPECTATE,
                           on_change=lambda e: self._open_as(e.value)).props(
                     "dense dark borderless options-dense").classes(
-                    "text-white w-56").mark("table-open-as")
+                    "text-white w-48 min-w-0").mark("table-open-as")
             with ui.button(icon="construction",
                            on_click=lambda: ui.navigate.to(custom_url(self.table.id))
-                           ).props("flat round color=white").mark("table-homebrew"):
+                           ).props('flat round color=white aria-label="Campaign homebrew"').mark("table-homebrew"):
                 ui.tooltip("Campaign homebrew")
             if self.is_st:
                 count = (len(self.tables.pending(self.user_id, self.table.id))
                          + len(self.homebrew.proposals(self.user_id, self.table.id)))
                 with ui.button(icon="how_to_reg",
-                               on_click=lambda: self.tabs.set_value("st")).props(
-                        "flat round color=white").mark("table-requests-button"):
+                               on_click=self._show_requests).props(
+                        'flat round color=white aria-label="Requests"').mark("table-requests-button"):
                     if count:
                         ui.badge(str(count), color="red").props("floating").mark(
                             "table-requests-badge")
                     ui.tooltip("Requests")
-            with ui.button(icon="more_vert").props("flat round color=white"):
+            with ui.button(icon="more_vert").props('flat round color=white aria-label="Campaign menu"'):
                 with ui.menu():
                     if not self.is_st:
                         ui.menu_item("Leave campaign", on_click=self._confirm_leave) \
@@ -479,6 +493,10 @@ class _TableView:
                     ui.menu_item(nav.logout_label(auth.current_username()),
                                  on_click=lambda: ui.navigate.to("/logout")) \
                         .mark("top-bar-logout")
+
+    def _show_requests(self) -> None:
+        self.tabs.set_value("st")
+        self.tools_drawer.show()
 
     def _open_as(self, value: str) -> None:
         app.storage.user[_open_as_key(self.table.id)] = value
@@ -509,9 +527,7 @@ class _TableView:
                           on_click=self._add_character).props(
                     "flat dense no-caps size=sm").mark("table-add-character")
             if not players and chosen is None:
-                ui.label("No characters yet. An approved request that brings a "
-                         "character puts its campaign copy here.").classes(
-                    "text-sm opacity-70")
+                ui.label("Approved player characters appear here.").classes("text-sm opacity-70")
             if chosen is not None:
                 _heading(pal, "YOU PLAY")
                 self._you_play(self.read_own(chosen))
@@ -576,7 +592,7 @@ class _TableView:
                         "flat dense round size=sm").mark(f"table-add-{side}").tooltip(
                         "Add from the catalogue")
                 if not rows and not entries:
-                    ui.label("Players see each ally as a name and a health track."
+                    ui.label("Players see ally names and health."
                              if side == ALLY else "Only you see the enemies.").classes(
                         "text-xs opacity-60")
                 for row in rows:
@@ -683,13 +699,11 @@ class _TableView:
             side = None
             if self.is_st:
                 # The Storyteller picks the side of an NPC here (human's ruling).
-                ui.label("Your characters are NPCs. Players see an ally as a name "
-                         "and a health track, and do not see an enemy.").classes("text-xs")
+                ui.label("Players see ally names and health. Enemies stay hidden.").classes("text-sm")
                 side = ui.toggle({ENEMY: "Enemy", ALLY: "Ally"}, value=ENEMY).props(
                     "dense no-caps").mark("add-character-side")
             else:
-                ui.label("The Storyteller approves each character. An approval makes "
-                         "a campaign copy.").classes("text-xs")
+                ui.label("Storyteller approval creates a campaign copy.").classes("text-sm")
             if bases:
                 choice = ui.select(bases, value=next(iter(bases)),
                                    label="Bring a finished character").classes(
@@ -702,9 +716,8 @@ class _TableView:
                 ui.label("You have no finished character to bring.").classes(
                     "text-sm opacity-70")
             ui.separator()
-            ui.label("Or make one for this campaign. It is built under the house "
-                     "rules of the campaign, and Finish & Lock sends it to the "
-                     "Storyteller.").classes("text-xs")
+            ui.label("New characters use this campaign’s house rules." if self.is_st else
+                     "New characters use house rules. Finish & Lock sends your draft for approval.").classes("text-sm")
             ui.button("Create a character", icon="note_add",
                       on_click=lambda: self._create(
                           dialog, side.value if side else None)).props(
@@ -891,8 +904,8 @@ class _TableView:
     # ---- the right rail ----------------------------------------------------- #
 
     def _right_rail(self) -> None:
-        with ui.tabs(value="log").props("dense no-caps align=left").classes(
-                "w-full") as tabs:
+        with ui.tabs(value="log").props("dense no-caps align=justify").classes(
+                "w-full table-tabs") as tabs:
             ui.tab("log", label="Log").mark("tab-log")
             ui.tab("notes", label="Notes").mark("tab-notes")
             ui.tab("pools", label="Pools").mark("tab-pools")
@@ -996,7 +1009,7 @@ class _TableView:
         on the account of the page, never on a value from the browser."""
         with ui.column().classes("w-full gap-1").mark("table-notes"):
             _heading(self.pal, "MY NOTES")
-            ui.label("Only you can read these, the Storyteller too.").classes(
+            ui.label("Only you can see these notes.").classes(
                 "text-xs opacity-60")
             ui.textarea(placeholder="Plans, names, loose ends…",
                         value=self.notes.read(self.user_id, self.table.id),
@@ -1025,7 +1038,7 @@ class _TableView:
         # ⚠ The content box of a scroll area is as wide as its widest line. Fix
         # its width, else a long line scrolls sideways and does not wrap.
         self.log_area = ui.scroll_area().classes(
-            "w-full h-[55vh] md:h-[calc(100vh-15rem)]").props(
+            "w-full h-[calc(100dvh-15rem)] min-h-32").props(
             'content-style="width:100%" content-active-style="width:100%"').mark(
             "log-area")
         with self.log_area:
@@ -1033,7 +1046,7 @@ class _TableView:
         with ui.column().classes("w-full gap-1 pt-1").style(
                 f"border-top:1px solid {_BORDER}"):
             self.log_text = ui.input(
-                placeholder="Say something, or caption a roll…").props(
+                placeholder="Message or roll caption…").props(
                 f"dense outlined maxlength={MAX_TEXT}").classes("w-full").mark("log-text")
             # ⚠ The key event carries the text. Enter can reach the server before
             # the last value update of the box, and `.value` is then short or empty.
@@ -1047,10 +1060,10 @@ class _TableView:
                     "dense outlined").classes("w-20").mark("log-count")
                 ui.button("Roll", icon="casino", on_click=self._roll).props(
                     f"dense no-caps color={pal.button}").mark("log-roll").tooltip(
-                    "Roll the dice. The text in the box, if any, is the caption.")
+                    "Roll with an optional caption")
                 ui.space()
                 ui.button(icon="send", on_click=lambda: self._send()).props(
-                    f"flat dense round color={pal.button}").mark("log-send").tooltip(
+                    f'flat dense round color={pal.button} aria-label="Send message"').mark("log-send").tooltip(
                     "Send (Enter)")
         self._draw_log()
 
@@ -1070,8 +1083,7 @@ class _TableView:
             self.log_list.clear()
         with self.log_list:
             if not entries and not shown:
-                ui.label("Nothing yet. Messages and rolls show here, for each "
-                         "member.").classes("text-sm opacity-70").mark("log-empty")
+                ui.label("Everyone can see messages and rolls.").classes("text-sm opacity-70").mark("log-empty")
             for entry in entries:
                 if entry.user_id not in names:
                     names[entry.user_id] = _username(self.tables, entry.user_id)
@@ -1145,8 +1157,7 @@ class _TableView:
                 ui.button("Roll initiative", icon="bolt",
                           on_click=self._open_initiative).props(
                     f"dense no-caps color={pal.button}").mark("st-roll-initiative")
-                ui.label("Each ticked character rolls 1d10 + its rating (p.227). The "
-                         "turn order goes to the Log.").classes("text-xs opacity-70")
+                ui.label("Roll 1d10 + rating (p.227) and post turn order to the Log.").classes("text-xs opacity-70")
             with ui.column().classes("w-full gap-0").mark("table-code"):
                 _heading(pal, "JOIN CODE")
                 with ui.row().classes("w-full items-center justify-between no-wrap"):
@@ -1155,8 +1166,7 @@ class _TableView:
                     ui.button("New code", icon="autorenew",
                               on_click=self._confirm_new_code).props(
                         "flat dense no-caps size=sm").mark("st-new-code")
-                ui.label("Give this code to your players. You approve each request "
-                         "below.").classes("text-xs opacity-70")
+                ui.label("Share with players, then approve requests below.").classes("text-xs opacity-70")
             _requests(self.pal, self.tables, self.store, self.rulesets, self.user_id,
                       self.table, self._approve, self._reject)
             self._proposals()
@@ -1216,9 +1226,7 @@ class _TableView:
         with self.dialog_host, ui.dialog() as dialog, ui.card().classes(
                 f"w-[30rem] max-w-full p-4 gap-1 {pal.card_solid}").mark("init-dialog"):
             ui.label("Roll initiative").classes("text-base font-bold")
-            ui.label("Untick each character that is not in this fight. Type a Charm's "
-                     "bonus, or tick First for a Charm that acts before everyone. "
-                     "These are for this roll only.").classes("text-xs")
+            ui.label("Select combatants. Charm bonuses and First apply to this roll only.").classes("text-sm")
             if not combatants:
                 ui.label("No characters and no roster entries yet.").classes(
                     "text-sm opacity-70")
@@ -1375,8 +1383,8 @@ class _TableView:
                 amount.value, note.value,
                 [copy_id for copy_id, box in ticks.items() if box.value])).props(
                 f"dense no-caps color={pal.button}").mark("st-grant")
-            ui.label("Untick a character to leave it out. A negative amount corrects "
-                     "an over-grant.").classes("text-xs opacity-60")
+            ui.label("Only selected characters gain XP. Use negative amounts for corrections.").classes(
+                "text-xs opacity-70")
 
     def _grant(self, value, note: str | None, character_ids: list[str]) -> None:
         if not self._still_storyteller():
@@ -1414,9 +1422,7 @@ class _TableView:
         rows = viewmod.build_table_house_rules(self.tables.house_rules(self.table.id))
         with ui.column().classes("w-full gap-1").mark("st-house-rules"):
             _heading(pal, "HOUSE RULES")
-            ui.label("These apply to each character in the campaign. A creation rule "
-                     "reaches a locked character only if you unlock it.").classes(
-                "text-xs opacity-70")
+            ui.label("Creation rules apply to locked characters only after unlocking.").classes("text-xs opacity-70")
             for row in rows:
                 _rule_control(row, pal, f"st-rule-{row.field}",
                               lambda value, f=row.field: self._set_table_rule(f, value))

@@ -2457,23 +2457,10 @@ async def test_the_shared_bonus_point_total_is_visible_on_the_advantages_tab(use
 @pytest.mark.asyncio
 @pytest.mark.nicegui_main_file("tests/_ui_main.py")
 async def test_the_two_tabs_agree_about_the_bonus_points(user) -> None:
-    """The other half of the acceptance: "switch to Edit and it agrees". Both readouts
-    are driven from `validate.bonus_point_breakdown`, so the same character must produce
-    the same spent/available line on either tab."""
-    def _bp_lines(u):
-        # The bonus-point line specifically. The Edit tab carries other "... spent"
-        # tallies (ability dots, the per-category Attribute pools) that have no
-        # counterpart here, so the sets are not expected to be equal.
-        return {e.text for e in u.client.elements.values()
-                if getattr(e, "text", "").endswith("bonus points spent")
-                or getattr(e, "text", "").endswith("/ 15 spent")}
-
-    await user.open('/advantages-bp')
-    adv = _bp_lines(user)
-    await user.open('/advantages-bp-edit')
-    edit = _bp_lines(user)
-    assert adv, "the Advantages tab shows no bonus-point total"
-    assert adv <= edit, (adv, edit)
+    for page in ("/advantages-bp", "/advantages-bp-edit"):
+        await user.open(page)
+        await user.should_see("3 / 15 spent")
+        await user.should_not_see("3 of 15 bonus points spent.")
 
 
 @pytest.mark.asyncio

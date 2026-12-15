@@ -100,6 +100,7 @@ from .charm_trees import (     # noqa: F401 — re-exported for callers
     charm_on_splat_page,
     charm_prerequisite_links,
     charm_requirements,
+    external_prerequisites,
     virtue_split,
 )
 from .combo_rows import (      # noqa: F401 — re-exported for callers

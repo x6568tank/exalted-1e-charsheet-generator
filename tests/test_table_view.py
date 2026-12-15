@@ -137,6 +137,10 @@ async def test_the_storyteller_has_the_st_tab_and_no_you_play(create_user) -> No
     await st.should_see(table.join_code)
     await st.should_see("REQUESTS (1)")
     await st.should_see(marker="table-requests-badge", content="1")
+    tools = _one(st, "tools-drawer")
+    tools.hide()
+    st.find(marker="table-requests-button").click()
+    assert tools.value
     await st.should_see(marker=f"other-{copy.id}")
     await st.should_not_see(marker="you-play")
     await st.should_not_see(marker="table-open-as")

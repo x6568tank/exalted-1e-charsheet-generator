@@ -40,7 +40,7 @@ from . import catalogue as cataloguemod
 from . import theme
 from . import view as viewmod
 from .saving import SaveFn, save_to_path
-from .trait_widgets import DescribedSelect, _opts_with, dot_track, panel_card
+from .trait_widgets import DescribedSelect, _opts_with, bonus_points, dot_track, panel_card
 
 _PKG = Path(__file__).resolve().parents[1]
 _DATA_DIR = _PKG / "data"
@@ -82,9 +82,6 @@ def build_advantages(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                      ).classes("text-xs text-gray-500")
             return
         view = viewmod.build_sheet_view(rs, character)
-        bp = next((i.message for i in view.issues if i.code == "bonus-points"), "")
-        ui.label(bp).classes("text-sm font-semibold").style(f"color:{pal.accent}")
-        ui.separator()
         # Only the issues that this tab can fix. Artifact budget issues are included:
         # the Artifact Background rating is edited here and they must update live.
         # ⚠ The Gear tab shows the same issues. Both read one issue list.
@@ -95,32 +92,18 @@ def build_advantages(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         if not mine:
             ui.label("No Background or Merit issues.").classes("text-xs text-gray-500")
         for issue in mine:
-            color = {"error": "text-red-600",
-                     "warning": "text-amber-600"}.get(issue.severity, "text-gray-500")
+            color = {"error": "text-red-800",
+                     "warning": "text-amber-900"}.get(issue.severity, "text-gray-500")
             ui.label(f"• {issue.message}").classes(f"text-xs {color}")
 
     @ui.refreshable
     def bp_log() -> None:
-        """The per-domain bonus-point breakdown, so the number in the readout can be
-        traced to what moved it. Chargen only — post-lock there are no bonus points."""
-        if _in_play():
-            return
-        bd = validate.bonus_point_breakdown(rs, character)
-        ui.label("Bonus Points").classes(
-            "text-sm font-bold tracking-widest").style(f"color:{pal.accent}")
-        color = "#b91c1c" if bd.over_budget else "#15803d"
-        ui.label(f"{bd.total} / {bd.available} spent").classes(
-            "text-sm font-semibold").style(f"color:{color}")
-        ui.separator()
-        for line in bd.lines:
-            muted = "" if line.points else "text-gray-400"
-            with ui.row().classes("w-full justify-between no-wrap items-baseline"):
-                ui.label(line.domain).classes(f"text-xs {muted}")
-                ui.label(str(line.points)).classes(f"text-xs {muted}")
+        bonus_points(pal, validate.bonus_point_breakdown(rs, character))
 
     def changed() -> None:
         readout.refresh()
-        bp_log.refresh()
+        if not _in_play():
+            bp_log.refresh()
 
     def refresh_all() -> None:
         body.refresh()
@@ -1216,14 +1199,13 @@ def build_advantages(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                     ui.button("Save", icon="save", on_click=save).props(
                         f"color={pal.button}").mark("tab-save")
             body()
-        with ui.column().classes("w-80 gap-2 sticky top-4"):
-            with ui.card().classes(f"w-full p-3 {pal.card}"):
-                ui.label("Advantages").classes(
-                    "text-sm font-bold tracking-widest").style(f"color:{pal.accent}")
-                readout()
+        with ui.column().classes("w-80 gap-3 sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto"):
             if not _in_play():
-                with ui.card().classes(f"w-full p-3 {pal.card}"):
+                with ui.card().classes(f"w-full p-3 gap-1 {pal.card}"):
                     bp_log()
+            with ui.card().classes(f"w-full p-3 gap-2 {pal.card}"):
+                ui.label("Advantages").classes("text-sm font-bold").style(f"color:{pal.accent}")
+                readout()
 
 
 def load(character_path: Path | str | None = None) -> tuple[RuleSet, Character, Path]:

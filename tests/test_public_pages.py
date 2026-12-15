@@ -97,6 +97,50 @@ def test_the_charm_card_and_the_builder_card_give_one_requirement(book) -> None:
     assert requirement in wv.charm_row(book, charm).cells
 
 
+def test_wiki_tree_keeps_category_boundaries_and_alternatives(book) -> None:
+    melee = wv.charm_tree(book, "melee", "Solar")
+    assert {n.id for n in melee if not n.external} == {
+        c.id for c in book.charms.values() if c.category == "melee" and c.exalt_type == "Solar"}
+    close = {n.id: n for n in wv.charm_tree(book, "close_combat", "Alchemical")}
+    choices, = close["alchemical.close-combat.tactical-analysis-engrams"].parents
+    assert len(choices) == 2 and all(close[p].external for p in choices)
+    craft = wv.charm_tree(book, "craft", "Dragon-Blooded")
+    assert any("any 3 Craft Charms" in n.counts for n in craft)
+
+
+def test_style_trees_match_their_charm_lists(book) -> None:
+    for row in wv.style_list(book).rows:
+        slug = row.href.rsplit("/", 1)[1]
+        style = wv.style_page(book, slug)
+        nodes = wv.charm_tree(book, f"martial_arts:{slug}")
+        assert {n.href for n in nodes if not n.external} == {r.href for r in style.rows}
+        assert style.tree_href == row.href + "?tree=1"
+        for n in nodes:
+            if not n.external:
+                assert wv.charm_page(book, n.id).tree_href == f"{style.tree_href}&focus={n.id}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_wiki_tree_links_and_focus(user: User) -> None:
+    get = user.http_client.get
+    styles = (await get("/wiki/martial-arts")).text
+    assert 'href="/wiki/martial-arts/snake"' in styles
+    assert 'href="/wiki/martial-arts/enlightenment"' in styles
+    listing = (await get("/wiki/charms?splat=Solar&category=melee")).text
+    assert 'href="/wiki/charms?splat=Solar&amp;category=melee&amp;tree=1"' in listing
+    assert "tree-canvas" not in listing.split("<main", 1)[1]
+    for path, charm in (("/wiki/martial-arts/snake?tree=1", "solar.martial-arts.snake-form"),
+                        ("/wiki/charms?splat=Solar&category=melee&tree=1", "solar.melee.excellent-strike")):
+        response = await get(f"{path}&focus={charm}")
+        assert response.status_code == 200
+        assert f'data-focus="{charm}"' in response.text
+        assert f'<option value="{charm}">' in response.text
+        assert 'id="tree-canvas"' in response.text
+    assert (await get("/wiki/martial-arts/missing?tree=1")).status_code == 404
+    assert (await get("/wiki/charms?splat=Solar&category=unknown&tree=1")).status_code == 404
+
+
 def test_a_style_page_lists_the_charms_of_the_style(book) -> None:
     entry = wv.style_page(book, "snake")
 
@@ -290,6 +334,31 @@ async def test_each_wiki_page_kind_opens(user: User) -> None:
         response = await user.http_client.get(path, follow_redirects=False)
         assert response.status_code == 200, f"{path} answered {response.status_code}."
         assert response.headers["content-type"].startswith("text/html")
+
+
+def test_name_matches_come_before_description_matches(book) -> None:
+    assert wv.search_all(book, "melee")[0][0].rows[0].title == "Melee"
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_wiki_browse_and_direct_links(user: User) -> None:
+    get = user.http_client.get
+    index = (await get("/wiki")).text
+    assert 'aria-label="Wiki sections"' in index
+    assert 'class="caption muted"' not in index
+    charms = (await get("/wiki/charms")).text
+    assert 'href="/wiki/charms?splat=Solar"' in charms
+    assert 'href="/wiki/charms?page=1"' in charms
+    assert '<table' not in charms
+    solar = (await get("/wiki/charms?splat=Solar")).text
+    assert 'href="/wiki/charms?splat=Solar&amp;category=melee"' in solar
+    for path in ("/wiki/charms?splat=Solar&category=melee", "/wiki/charms?category=melee",
+                 "/wiki?q=Excellent+Strike", "/wiki/charms?q=Excellent+Strike"):
+        results = (await get(path)).text
+        assert 'href="/wiki/charms/solar.melee.excellent-strike"' in results
+        assert '<dialog class="reader"' in results
+    assert '<table' in (await get("/wiki/charms?page=1")).text
 
 
 @pytest.mark.asyncio

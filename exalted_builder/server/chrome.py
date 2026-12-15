@@ -47,12 +47,25 @@ def nav_drawer(pal, *, live: bool = False, current: str = "") -> ui.left_drawer:
     drawer = ui.left_drawer(value=False).props(
         "overlay behavior=mobile width=280").classes("p-0 gap-0").style(
         f"background:{pal.bg};color:{pal.ink}").mark("nav-drawer")
+    _nav_content(drawer, drawer.hide, pal, live, current)
+    return drawer
+
+
+def table_menu(pal) -> ui.dialog:
+    """The party occupies the layout's left drawer."""
+    with ui.dialog().props("position=left full-height") as menu:
+        panel = ui.column().classes("w-[280px] flex-nowrap gap-0 overflow-y-auto").style(
+            f"background:{pal.bg};color:{pal.ink}").mark("nav-drawer")
+        _nav_content(panel, menu.close, pal, True, "")
+    return menu
+
+
+def _nav_content(drawer, close, pal, live: bool, current: str) -> None:
     with drawer:
-        # The head repeats the menu button of the top bar, and closes the menu.
         with ui.row().classes(
                 "w-full items-center gap-3 px-4 h-16 no-wrap cursor-pointer text-white "
                 "text-lg font-bold").style(f"background:{pal.accent}").on(
-                "click", drawer.hide).mark("nav-drawer-head"):
+                "click", close).mark("nav-drawer-head"):
             ui.icon("menu", size="24px")
             ui.label(site.SITE_NAME)
     with drawer, ui.list().classes("w-full py-2"):
@@ -92,7 +105,6 @@ def nav_drawer(pal, *, live: bool = False, current: str = "") -> ui.left_drawer:
     ui.add_css(f".nav-on{{color:{pal.accent};"
                f"background:color-mix(in srgb,{pal.accent} 14%,transparent)}}"
                + site.SWATCH_CSS)
-    return drawer
 
 
 def _colours() -> None:
@@ -102,10 +114,10 @@ def _colours() -> None:
             sanitize=False).classes("colours w-full").mark("nav-colours")
 
 
-def menu_button(drawer: ui.left_drawer, title: str | None = None) -> None:
+def menu_button(drawer: ui.left_drawer | ui.dialog, title: str | None = None) -> None:
     """Draw the button that opens the site menu. `title` adds the page title to
     the button."""
-    with ui.button(on_click=drawer.toggle).props(
+    with ui.button(on_click=drawer.open if isinstance(drawer, ui.dialog) else drawer.toggle).props(
             "flat no-caps color=white" + ("" if title else " round")).classes(
             "px-2" if title else "").mark("nav-menu"):
         ui.icon("menu")
@@ -117,7 +129,7 @@ def header(pal, title: str, *, current: str = "") -> ui.row:
     """Draw the site menu and the top bar of the builder. Return the row for its
     buttons. The title opens the menu."""
     drawer = nav_drawer(pal, current=current)
-    with ui.header().classes("items-center justify-between px-4").style(
+    with ui.header().classes("items-center justify-between px-2 sm:px-4 py-2 gap-1").style(
             f"background:{pal.accent}"):
         menu_button(drawer, title)
         buttons = ui.row().classes("items-center gap-2")
@@ -135,7 +147,7 @@ def table_not_found() -> None:
 
 def home_button() -> None:
     ui.button("Home", icon="home", on_click=lambda: ui.navigate.to(HOME_PATH)).props(
-        "flat color=white").mark("top-bar-home")
+        "flat dense no-caps color=white").mark("top-bar-home")
 
 
 def logout_button() -> None:
@@ -147,7 +159,7 @@ def logout_button() -> None:
 def grid():
     """A grid of cards that fills the column and wraps."""
     return ui.element("div").classes("grid gap-3 w-full").style(
-        "grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr))")
+        "grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr))")
 
 
 def section_label(pal, title: str, count: int) -> None:

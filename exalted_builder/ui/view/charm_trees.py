@@ -157,6 +157,24 @@ def virtue_split(ruleset: RuleSet, category: str) -> list[str]:
     return keys
 
 
+def external_prerequisites(ruleset: RuleSet, category_ids: set[str]) -> set[str]:
+    """Prerequisites outside the selected tree, including their ancestors."""
+    external_ids: set[str] = set()
+    frontier = [req for cid in category_ids for group in ruleset.charms[cid].prerequisites
+                for req in group]
+    while frontier:
+        req = frontier.pop()
+        if req in category_ids or req in external_ids:
+            continue
+        prereq = ruleset.charms.get(req)
+        if prereq is None:
+            continue
+        external_ids.add(req)
+        frontier.extend(r for group in prereq.prerequisites for r in group)
+
+    return external_ids
+
+
 def build_charm_graph(ruleset: RuleSet, character: Character, category: str,
                       splat: str = "") -> CharmGraph:
     """Assemble the prerequisite graph for one Charm category, tagging each node
@@ -198,18 +216,7 @@ def build_charm_graph(ruleset: RuleSet, character: Character, category: str,
                        if c.category == category and charm_on_splat_page(ruleset, character, c, splat)]
     category_ids = {c.id for c in in_category}
 
-    external_ids: set[str] = set()
-    frontier = [req for c in in_category for group in c.prerequisites for req in group]
-    while frontier:
-        req = frontier.pop()
-        if req in category_ids or req in external_ids:
-            continue
-        prereq = ruleset.charms.get(req)
-        if prereq is None:
-            continue
-        external_ids.add(req)
-        frontier.extend(r for group in prereq.prerequisites for r in group)
-
+    external_ids = external_prerequisites(ruleset, category_ids)
     charms = in_category + [ruleset.charms[i] for i in external_ids]
     charms.sort(key=lambda c: c.id)
 

@@ -271,13 +271,13 @@ def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
 
     ruleset = rulesets.for_account(user_id)
 
-    page = ui.column().classes("w-full px-4 py-2 gap-2")
+    page = ui.column().classes("w-full md:px-4 gap-2")
 
     # Two sections: the characters, and the homebrew library of the account. The
     # library belongs to the account, not to one character, thus it is here and
     # not a tab of the character page.
     with page:
-        with ui.tabs(value="characters").classes("w-full") as section_tabs:
+        with ui.tabs(value="characters").props("dense inline-label no-caps").classes("w-full") as section_tabs:
             ui.tab("characters", label="Characters", icon="groups")
             ui.tab("homebrew", label="Homebrew", icon="construction")
         # ⚠ No slide animation: the two panels differ in width, and the slide
@@ -305,14 +305,13 @@ def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
             with ui.column().classes("gap-0"):
                 ui.label("Your characters").classes("text-2xl font-bold").style(
                     f"color:{pal.accent}")
-                ui.label("A draft becomes a base when you finish and lock it. Play "
-                         "a base through a campaign copy.").classes("text-sm opacity-70")
+                ui.label("Lock a draft to create a base character.").classes("text-sm opacity-70")
             with ui.row().classes("gap-2"):
-                ui.button("Import from file", icon="upload_file",
+                ui.button("Import", icon="upload_file",
                           on_click=lambda: upload.run_method("pickFiles")).props(
-                    f"outline color={pal.button}")
+                    f"outline no-caps color={pal.button}")
                 ui.button("New character", icon="person_add", on_click=new_character).props(
-                    f"color={pal.button}").mark("home-new")
+                    f"no-caps color={pal.button}").mark("home-new")
 
     @ui.refreshable
     def listing() -> None:
@@ -329,8 +328,7 @@ def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
             with ui.card().classes(f"w-full p-8 items-center gap-1 {pal.card_soft}"):
                 ui.icon("person_add").classes("text-5xl opacity-40")
                 ui.label("No characters yet").classes("text-base font-bold")
-                ui.label("Start one with New character, or import a .character.json "
-                         "that you downloaded.").classes("text-sm opacity-70")
+                ui.label("Create a character or import a .character.json file.").classes("text-sm opacity-70")
         with chrome.grid():
             for row in characters:
                 entry = entries[row.id]
@@ -352,8 +350,7 @@ def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
 
         chrome.section_label(pal, "CAMPAIGN COPIES", len(copies))
         if not copies:
-            ui.label("A campaign copy is made from a locked base. It takes XP; the "
-                     "base does not.").classes("text-sm opacity-70")
+            ui.label("Make a campaign copy of a base character to earn XP.").classes("text-sm opacity-70")
         with chrome.grid():
             for row in copies:
                 entry = entries[row.id]
@@ -428,6 +425,5 @@ def _build_base(store: CharacterStore, sessions: SessionRegistry[HostedContext],
             "flat color=white").mark("top-bar-download")
         chrome.logout_button()
 
-    ui.label("A base character. It takes no XP. Make a campaign copy to play and "
-             "advance it; the base stays as it is.").classes("text-sm p-2").mark("base-note")
+    ui.label("Make a campaign copy to play and earn XP. This base stays unchanged.").classes("text-sm p-2").mark("base-note")
     sheet_app.render_sheet(viewmod.build_sheet_view(ruleset, character))

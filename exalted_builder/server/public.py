@@ -16,22 +16,18 @@ from .site import SITE_NAME, esc, item_list, page, replace_route
 def _front_page():
     username = auth.current_username()
     if username:
-        account = ("/home", "edit", "Your characters", f"Logged in as {username}")
+        links = [("/home", "groups", "Your characters", f"Signed in as {username}")]
     else:
-        account = ("/login", "login", "Log in or make an account",
-                   "Build characters and keep them on the server")
+        links = [
+            ("/login", "login", "Log in", "Open your characters and campaigns"),
+            ("/signup", "person_add", "Create an account", "Save characters and join campaigns"),
+        ]
+    links.append(("/wiki", "menu_book", "Browse the wiki", "Rules and equipment · No account needed"))
     body = (
-        '<section class="card narrow">'
-        f'<p class="card-title">{SITE_NAME}</p>'
-        '<p class="lead">A character builder and a rules reference for the First Edition '
-        "of Exalted.</p>"
-        + item_list([
-            ("/wiki", "menu_book", "The Wiki",
-             "Charms, spells, martial arts, Merits, castes, equipment, artifacts. No login."),
-            account,
-            ("/about", "info", "About this site", "What it is, and who runs it"),
-        ])
-        + "</section>")
+        '<section class="card narrow welcome">'
+        '<h1>Exalted First Edition</h1>'
+        '<p class="lead">Build characters, run campaigns and look up rules.</p>'
+        + item_list(links) + "</section>")
     return page(f"{SITE_NAME} — character builder and wiki", body, current="front",
                 username=username,
                 description="A character builder and a rules reference for the First "
