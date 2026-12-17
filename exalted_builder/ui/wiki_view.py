@@ -1340,16 +1340,16 @@ _LIST_BUILDERS: tuple[Callable[..., ListPage], ...] = (
     background_list, trait_list, caste_list, equipment_list, artifact_list)
 
 
-def entry_hrefs(ruleset: RuleSet) -> list[str]:
-    """Return the address of each entry page, one time each, in section order.
-
-    Read each page of each unfiltered list. Keep each row that has an address.
-    ⚠ Give the BOOK ruleset. The result is public.
-    """
-    hrefs: dict[str, None] = {}
+def entry_index(ruleset: RuleSet) -> dict[str, str]:
+    """Book entry URLs and titles in section order."""
+    entries = {}
     for build in _LIST_BUILDERS:
-        pages = build(ruleset).pages
-        for number in range(1, pages + 1):
-            hrefs.update((row.href, None) for row in build(ruleset, page=number).rows
-                         if row.href)
-    return list(hrefs)
+        first = build(ruleset)
+        for number in range(1, first.pages + 1):
+            listing = first if number == 1 else build(ruleset, page=number)
+            entries.update((row.href, row.title) for row in listing.rows if row.href)
+    return entries
+
+
+def entry_hrefs(ruleset: RuleSet) -> list[str]:
+    return list(entry_index(ruleset))

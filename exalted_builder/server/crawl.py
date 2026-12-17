@@ -15,7 +15,6 @@ from fastapi import Request
 from fastapi.responses import PlainTextResponse, Response
 from nicegui import app
 
-from ..models.rules import RuleSet
 from ..ui import wiki_view as wv
 from . import nav
 
@@ -54,16 +53,14 @@ def sitemap_xml(base: str, paths: list[str]) -> str:
             f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>')
 
 
-def register_crawl_files(ruleset: RuleSet) -> None:
+def register_crawl_files(entries: list[str]) -> None:
     """Register `/robots.txt` and `/sitemap.xml`. Replace earlier routes of the paths.
 
-    ⚠ `ruleset` must be the wiki's BOOK ruleset, with no homebrew. The sitemap is
-    public. Calculate the paths one time, here: the book does not change while the
-    server runs.
+    Use only public book entries.
     """
     paths = [nav.FRONT_PATH, nav.ABOUT_PATH, nav.WIKI_PATH]
     paths.extend(f"{nav.WIKI_PATH}/{slug}" for slug, _title in wv.SECTIONS)
-    paths.extend(wv.entry_hrefs(ruleset))
+    paths.extend(entries)
 
     def robots(request: Request) -> PlainTextResponse:
         return PlainTextResponse(robots_text(_base(request)))

@@ -147,9 +147,26 @@ async def test_log_out_other_devices_keeps_this_login(user: User) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.nicegui_main_file(MAIN)
+async def test_settings_and_cancelled_deletion(user: User) -> None:
+    await _account(user)
+    await user.should_see(marker="account-storage", content="of 10 MB used")
+    user.find(marker="account-new").type("short")
+    await user.should_see(marker="password-strength", content="Too short")
+    user.find(marker="account-delete-open").click()
+    user.find(marker="account-delete-password").type(state.PASSWORD)
+    user.find(marker="account-delete-cancel").click()
+    (dialog,) = user.find(marker="account-delete-dialog").elements
+    (password,) = user.find(marker="account-delete-password").elements
+    assert not dialog.value and not password.value
+    assert db.user_id_for(state.DB, "Harmonious") is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file(MAIN)
 async def test_a_wrong_password_deletes_nothing(user: User) -> None:
     await _account(user)
 
+    user.find(marker="account-delete-open").click()
     user.find(marker="account-delete-password").type("wrong horse")
     user.find(marker="account-delete").click()
     await user.should_see("The current password is wrong.")
@@ -166,6 +183,7 @@ async def test_the_page_deletes_the_account_and_logs_out(user: User, monkeypatch
     targets: list[str] = []
     monkeypatch.setattr(UserNavigate, "to", lambda self, target, *a, **k: targets.append(target))
 
+    user.find(marker="account-delete-open").click()
     user.find(marker="account-delete-password").type(state.PASSWORD)
     user.find(marker="account-delete").click()
     for _ in range(200):
@@ -283,6 +301,8 @@ async def _attempt(user: User, action: str, password: str) -> None:
 @pytest.mark.parametrize("action", sorted(_ACTIONS))
 async def test_guesses_at_the_current_password_are_throttled(user: User, action) -> None:
     user_id = await _account(user)
+    if action == "delete":
+        user.find(marker="account-delete-open").click()
     for _ in range(5):
         await _attempt(user, action, "wrong horse")
     await user.should_see("The current password is wrong.")
@@ -310,3 +330,13 @@ async def test_the_account_page_and_the_login_share_one_count(create_user) -> No
     other.find(marker="login-submit").click()
 
     await other.should_see("Too many failed attempts.")
+
+
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_display_settings_apply_to_public_pages(user: User) -> None:
+    owner = await _account(user)
+    for marker, value in (("size", "Large"), ("density", "Compact"), ("motion", True)):
+        (control,) = user.find(marker=f"display-{marker}").elements
+        control.set_value(value)
+    assert db.display_for(state.DB, owner) == ("Large", True, True)
+    assert 'class="large compact reduced"' in (await user.http_client.get("/wiki")).text

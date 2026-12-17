@@ -85,6 +85,37 @@ async def test_the_list_shows_drafts_bases_and_copies(user: User) -> None:
     await user.should_see("Base")
     await user.should_see("Copy of Based Zenith")
 
+    (status,) = user.find(marker="home-status").elements
+    status.value = "Copy"
+    await user.should_not_see("Drafted Dawn")
+    await user.should_see("Copy of Based Zenith")
+    user.find(marker="home-search").type("drafted")
+    await user.should_see("No matching characters.")
+    status.value = None
+    await user.should_see("Drafted Dawn")
+    await user.should_not_see("Copy of Based Zenith")
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_character_sort_and_type_filter(user: User) -> None:
+    owner = await _sign_up(user, "Harmonious")
+    store = _store()
+    solar = store.create(owner, Character(id="x", name="Winter Star"))
+    mortal = store.create(owner, Character(id="x", name="Ash", exalt_type="Mortal"))
+    await user.open(home.HOME_PATH)
+
+    (order,) = user.find(marker="home-sort").elements
+    order.value = "Name A–Z"
+    await asyncio.sleep(0)
+    (first,) = user.find(marker=f"home-row-{mortal.id}").elements
+    assert first.parent_slot.children[0] is first
+
+    (kind,) = user.find(marker="home-type").elements
+    kind.value = "Solar"
+    await user.should_see(marker=f"home-row-{solar.id}")
+    await user.should_not_see(marker=f"home-row-{mortal.id}")
+
 
 @pytest.mark.asyncio
 @pytest.mark.nicegui_main_file(MAIN)
@@ -101,7 +132,7 @@ async def test_new_character_opens_its_own_page(user: User) -> None:
 
     ctx.character.name = "Saved Through The Page"
     user.find(marker="top-bar-save").click()
-    await user.should_see("Saved")
+    await user.should_see(f"Saved {ctx.save_path.name}")
     assert _store().load(row).name == "Saved Through The Page"
 
 
@@ -377,10 +408,10 @@ async def test_save_does_not_also_offer_a_download(user: User) -> None:
     """⚠ Keep the `should_see` before the `should_not_see`. It waits for the
     handler, and only then is the absence of the prompt meaningful."""
     await _sign_up(user, "Harmonious")
-    await _new_character(user)
+    ctx = await _new_character(user)
 
     user.find(marker="top-bar-save").click()
-    await user.should_see("Saved")          # settles the handler; do not remove
+    await user.should_see(f"Saved {ctx.save_path.name}")
 
     await user.should_not_see(DOWNLOAD_PROMPT)
 
@@ -388,17 +419,38 @@ async def test_save_does_not_also_offer_a_download(user: User) -> None:
 @pytest.mark.asyncio
 @pytest.mark.nicegui_main_file(MAIN)
 async def test_the_auto_save_timer_writes_the_character_file(user: User) -> None:
-    """The page must CALL the auto-save. A correct mechanism with no call site is
-    this project's usual defect. ⚠ The auto-save is quiet: assert the file."""
     await _sign_up(user, "Harmonious")
     ctx = await _new_character(user)
 
     ctx.character.name = "AutoSavedName"
-    assert _timers(user), "The page registered no timer."
     for timer in _timers(user):
         timer.callback()
+    await user.should_see(marker="save-status", content="Saved")
 
     assert persistence.load_character(ctx.save_path, absorb_custom=False).name == "AutoSavedName"
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_save_status_recovers_after_failure(user: User, monkeypatch) -> None:
+    await _sign_up(user, "Harmonious")
+    ctx = await _new_character(user)
+    ctx.character.name = "Still here"
+    timers = {timer.callback.__name__: timer.callback for timer in _timers(user)}
+    timers["pending_save"]()
+    await user.should_see(marker="save-status", content="Saving…")
+
+    def fail(*args, **kwargs):
+        raise OSError("Disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(persistence, "save_character", fail)
+        timers["poll_save"]()
+        timers["pending_save"]()
+        await user.should_see(marker="save-status", content="Save failed")
+    timers["poll_save"]()
+    await user.should_see(marker="save-status", content="Saved")
+    assert persistence.load_character(ctx.save_path, absorb_custom=False).name == "Still here"
 
 
 @pytest.mark.asyncio
@@ -927,3 +979,25 @@ async def test_closing_page_flushes_edits_then_releases_context(user: User) -> N
     for callback in callbacks:
         callback()
     assert store.load(row).name == "Final edit"
+
+
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_pins_recents_and_duplicate_as_draft(user: User) -> None:
+    owner = await _sign_up(user, "Harmonious")
+    store = _store()
+    store.create(owner, Character(id="x", name="First"))
+    base = store.create(owner, _locked("Second"))
+    await user.open("/home")
+    user.find(marker=f"home-pin-{base.id}").click()
+    await user.open("/home")
+    (card,) = user.find(marker=f"home-row-{base.id}").elements
+    assert card.parent_slot.children[0] is card
+    user.find(marker=f"home-duplicate-{base.id}").click()
+    await user.should_see("Identity")
+    draft = store.list_for(owner)[-1]
+    assert not draft.is_copy and not store.load(draft).chargen_locked
+    assert store.load(draft).name == "Second (copy)"
+    assert store.load(base).chargen_locked and store.load(base).name == "Second"
+    await user.open("/home")
+    await user.should_see(marker="home-recent")
+    await user.should_see("Second (copy)")

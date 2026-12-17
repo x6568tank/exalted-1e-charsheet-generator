@@ -20,6 +20,9 @@ from itertools import groupby
 from pathlib import Path
 from typing import Callable, Optional
 
+from fastapi.responses import JSONResponse
+from nicegui import app
+
 from ..models.rules import RuleSet
 from ..ui import wiki_view as wv
 from ..ui.assets import cytoscape_head_html
@@ -111,6 +114,17 @@ def _browse(action: str, listing: wv.ListPage, field: wv.Filter) -> str:
             f'<nav class="browse">{links}</nav></section>')
 
 
+def _crumb(url: str, label: str) -> str:
+    return f' › <a href="{esc(url)}">{esc(label)}</a>'
+
+
+def _charm_crumbs(ruleset: RuleSet, category: str, splat: str) -> str:
+    crumbs = ""
+    if splat and not category.startswith("martial_arts:"):
+        crumbs = _crumb(href("/wiki/charms", splat=splat), wv.splat_label(ruleset, splat))
+    return crumbs + _crumb(wv.tree_url(category, splat, tree=False), wv.category_label(ruleset, category))
+
+
 def _filter_card(action: str, listing: wv.ListPage, browsing: Optional[wv.Filter]) -> str:
     fields = [f'<label class="field wide"><span>Search {esc(listing.title.lower())}</span>'
               f'<input type="search" name="q" value="{esc(listing.query)}"></label>']
@@ -126,7 +140,16 @@ def _filter_card(action: str, listing: wv.ListPage, browsing: Optional[wv.Filter
     noun = "entry" if listing.total == 1 else "entries"
     reset = f'<a href="{action}">Reset</a>' if listing.query or any(f.value for f in listing.filters) else ""
     count = "" if browsing else f'<span class="muted">{listing.total:,} {noun}</span>'
-    return (f'<p class="crumbs"><a href="/wiki">Wiki</a> › {esc(listing.title)}</p>'
+    trail = f" › {esc(listing.title)}"
+    if listing.section == "charms" and any(f.value for f in listing.filters):
+        trail = _crumb(action, listing.title)
+        selected = {}
+        for f in listing.filters:
+            if f.value:
+                selected[f.name] = f.value
+                label = next(o.label for o in f.options if o.value == f.value)
+                trail += _crumb(href(action, **selected), label)
+    return (f'<p class="crumbs"><a href="/wiki">Wiki</a>{trail}</p>'
             f'<section class="card"><form class="filters" method="get" action="{action}" role="search">'
             f'{"".join(fields)}<button class="run" type="submit">Search</button></form>'
             f'<div class="result-count">{count}{reset}</div></section>')
@@ -153,7 +176,7 @@ def _pager(action: str, listing: wv.ListPage) -> str:
 
 _READER = """
 <dialog class="reader" aria-label="Entry preview">
-  <form method="dialog"><a>Open full page</a><button class="run">Close</button></form>
+  <form method="dialog"><a>Open full page</a><button type="button" class="run copy-link">Copy link</button><button class="run">Close</button></form>
   <div class="entry"></div>
 </dialog>
 <script>
@@ -170,7 +193,17 @@ _READER = """
     link.focus({preventScroll: true});
     window.previewEntry(link.href, link.textContent);
   });
+  const copy = reader.querySelector('.copy-link');
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(reader.querySelector('form a').href);
+      copy.textContent = 'Copied';
+    } catch {
+      copy.textContent = 'Copy the full page link manually';
+    }
+  };
   window.previewEntry = async (url, name) => {
+    copy.textContent = 'Copy link';
     reader.querySelector('form a').href = url;
     body.textContent = 'Loading…';
     reader.setAttribute("aria-label", name);
@@ -183,7 +216,9 @@ _READER = """
       const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
       const cards = doc.querySelectorAll('main .entry > .card');
       if (!cards.length) throw Error();
+      if (request.signal.aborted) return;
       body.replaceChildren(...cards);
+      window.trackWikiEntry(body, url);
       body.scrollTop = 0;
     } catch {
       if (!request.signal.aborted) body.textContent = 'Preview unavailable. Open the full page above.';
@@ -225,7 +260,8 @@ def _tree_page(ruleset: RuleSet, category: str, splat: str, focus: str):
     back = wv.tree_url(category, splat, tree=False)
     content = (
         f'<p class="crumbs"><a href="/wiki">Wiki</a> › '
-        f'<a href="/wiki/{section}">{dict(wv.SECTIONS)[section]}</a></p>'
+        f'<a href="/wiki/{section}">{dict(wv.SECTIONS)[section]}</a>'
+        f'{_charm_crumbs(ruleset, category, splat)}</p>'
         f'<section class="card charm-tree" data-focus="{esc(focus)}">'
         f'<div class="tree-title"><h1>{esc(title)}</h1><a class="tree-link" href="{esc(back)}">'
         f'{icon("list")}List</a></div>'
@@ -275,7 +311,22 @@ def _prerequisite_line(groups: list[list[wv.Link]]) -> str:
         for group in groups)
 
 
-def _entry_page(entry: wv.EntryPage):
+def _charm_links(ruleset: RuleSet, entry_id: str) -> tuple[str, str]:
+    charm = ruleset.charms[entry_id]
+    style = charm.category.startswith("martial_arts:")
+    peers = sorted((c for c in ruleset.charms.values() if not c.virtual
+                    and c.category == charm.category and (style or c.exalt_type == charm.exalt_type)),
+                   key=lambda c: (c.min_ability, c.min_essence, c.name))
+    index = peers.index(charm)
+    links = "".join(
+        f'<a rel="{rel}" href="{esc(wv.charm_href(peers[i].id))}">{label} · {esc(peers[i].name)}</a>'
+        for i, rel, label in ((index - 1, "prev", "Previous"), (index + 1, "next", "Next"))
+        if 0 <= i < len(peers))
+    crumb = _charm_crumbs(ruleset, charm.category, charm.exalt_type)
+    return crumb, f'<nav class="pager" aria-label="Adjacent Charms">{links}</nav>' if links else ""
+
+
+def _entry_page(entry: wv.EntryPage, crumb: str = "", adjacent: str = ""):
     section_title = dict(wv.SECTIONS)[entry.section]
     lines = [f"<dt>{esc(f.label)}</dt><dd>{esc(f.value)}</dd>" for f in entry.facts]
     if entry.section == "charms":
@@ -297,10 +348,11 @@ def _entry_page(entry: wv.EntryPage):
     tree = _tree_link(entry.tree_href) if entry.tree_href else ""
     content = ('<div class="entry">'
                f'<p class="crumbs"><a href="/wiki">Wiki</a> › '
-               f'<a href="/wiki/{entry.section}">{esc(section_title)}</a></p>'
+               f'<a href="/wiki/{entry.section}">{esc(section_title)}</a>{crumb}</p>'
                f'<article class="card"><p class="card-title">{_mark(entry.accent)}'
-               f'{esc(entry.kicker)}</p><div class="tree-title"><h1>{esc(entry.title)}</h1>{tree}</div>{stat}'
-               f'<div class="text">{text}{blocks}</div>{extra}{source}</article>{charms}</div>')
+               f'{esc(entry.kicker)}</p><div class="tree-title"><h1>{esc(entry.title)}</h1>{tree}</div>'
+               f'<button type="button" class="run bookmark" hidden>Bookmark</button>{stat}'
+               f'<div class="text">{text}{blocks}</div>{extra}{source}{adjacent}</article>{charms}</div>')
     if entry.section == "martial-arts":
         content += _READER
     description = entry.paragraphs[0] if entry.paragraphs else entry.title
@@ -365,12 +417,12 @@ def _index_page(ruleset: RuleSet, q: str = ""):
             sections.append(f'<section class="card"><p class="card-title">{esc(listing.title)}'
                             f"</p>{_search_tables(listing)}{more}</section>")
         results = "".join(sections) or '<section class="card empty muted">Nothing matches this search.</section>'
-        results = '<p class="crumbs"><a href="/wiki">All sections</a></p>' + results + _READER
+        results = '<p class="crumbs"><a href="/wiki">Wiki</a> › Search</p>' + results + _READER
     else:
         links = "".join(_browse_link(f"/wiki/{s.slug}", s.title, nav.SECTION_ICONS[s.slug], s.count)
                         for s in wv.section_counts(ruleset))
         results = f'<nav class="browse" aria-label="Wiki sections">{links}</nav>'
-    content = f'<div class="wiki-index">{search}{results}</div>'
+    content = f'<div class="wiki-index">{search}<div id="wiki-library"></div>{results}</div>'
     return page(_WIKI, content, current="wiki", username=auth.current_username(),
                 heading=_HEADING,
                 description="Charms, spells, thaumaturgy, martial arts, Merits and Flaws, "
@@ -385,16 +437,23 @@ def _entry_route(ruleset: RuleSet, lookup: Callable[[RuleSet, str], Optional[wv.
         if entry is None:
             return not_found(f"The wiki has no entry {entry_id!r}.",
                              auth.current_username(), current="wiki")
+        if entry.section == "charms":
+            return _entry_page(entry, *_charm_links(ruleset, entry_id))
         return _entry_page(entry)
     return endpoint
 
 
-def register_wiki(ruleset: RuleSet) -> None:
+def register_wiki(ruleset: RuleSet, entries: dict[str, str]) -> None:
     """Register the wiki routes against the BOOK ruleset `ruleset`. Replace earlier
     routes of the same paths.
 
     ⚠ `ruleset` must have no custom layer. See the module docstring.
     """
+    titles = JSONResponse(entries, headers={"Cache-Control": "public, max-age=3600"})
+    app.remove_route("/wiki/titles.json")
+    app.add_api_route("/wiki/titles.json", lambda: titles, methods=["GET", "HEAD"],
+                      include_in_schema=False)
+
     def index(q: str = ""):
         return _index_page(ruleset, q)
 

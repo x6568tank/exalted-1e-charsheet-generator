@@ -27,6 +27,8 @@ from collections.abc import Callable
 from nicegui import ui
 
 from . import chrome, db, site
+from .table_homebrew import TableHomebrew
+from .table_log import TableLog
 from .characters import CharacterStore
 from .tables import TableRow, TableStore, TableStoreError
 
@@ -132,7 +134,7 @@ class HomeCampaigns:
 
     # ---- the section -------------------------------------------------------- #
 
-    def draw(self, bases: dict[str, str], names: dict[str, str]) -> None:
+    def draw(self, bases: dict[str, str], names: dict[str, str], seen: dict[str, int]) -> None:
         """Draw the section. `bases` are the locked bases of the account, and
         `names` gives the name of each character of the account."""
         pal = self.pal
@@ -152,7 +154,7 @@ class HomeCampaigns:
         with chrome.grid():
             for table in tables:
                 mine = [names.get(row.id, "?") for row in rows if row.table_id == table.id]
-                self._campaign_card(table, mine)
+                self._campaign_card(table, mine, seen.get(table.id, 0))
 
         waiting = self.tables.requests_by(self.user_id)
         if waiting:
@@ -174,7 +176,7 @@ class HomeCampaigns:
                                       self._withdraw(r)).props(
                                 "flat dense no-caps").mark(f"home-withdraw-{request.id}")
 
-    def _campaign_card(self, table: TableRow, mine: list[str]) -> None:
+    def _campaign_card(self, table: TableRow, mine: list[str], seen: int) -> None:
         pal = self.pal
         is_st = table.storyteller_id == self.user_id
         members = len(self.tables.members(table.id))
@@ -193,13 +195,21 @@ class HomeCampaigns:
                     ui.label("Watching").classes("text-sm opacity-80")
                 ui.label(_plural(members, "member", "members")).classes(
                     "text-xs opacity-60")
+                unread = sum(e.id > seen and e.user_id != self.user_id
+                             for e in TableLog(self.tables).entries(table.id))
+                if unread:
+                    ui.badge(f"{unread} unread").mark(f"home-unread-{table.id}")
                 if is_st:
-                    ui.label(f"Join code  {table.join_code}").classes(
-                        "text-sm font-mono font-semibold pt-1")
-                    waiting = len(self.tables.pending(self.user_id, table.id))
+                    waiting = (len(self.tables.pending(self.user_id, table.id))
+                               + len(TableHomebrew(self.tables).proposals(self.user_id, table.id)))
                     if waiting:
                         ui.label(_plural(waiting, "request waiting", "requests waiting")) \
                             .classes("text-xs font-bold").style(f"color:{pal.accent}")
+
+            if is_st:
+                with ui.row().classes("items-center gap-2 px-3 pb-2"):
+                    ui.label(f"Join code  {table.join_code}").classes("text-sm font-mono font-semibold select-all")
+                    chrome.copy_join_code(table.join_code)
 
     def _withdraw(self, request_id: int) -> None:
         if self.tables.withdraw(self.user_id, request_id):

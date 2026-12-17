@@ -76,6 +76,27 @@ CREATE TABLE IF NOT EXISTS tables (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS user_display (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    size TEXT NOT NULL,
+    compact INTEGER NOT NULL,
+    reduced INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS character_activity (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    opened INTEGER,
+    pinned INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS campaign_activity (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    table_id TEXT NOT NULL REFERENCES tables(id) ON DELETE CASCADE,
+    opened INTEGER NOT NULL,
+    open_as TEXT,
+    tab TEXT NOT NULL DEFAULT 'log',
+    seen INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, table_id)
+);
+
 -- An approved member. The Storyteller is not a row here: tables.storyteller_id
 -- holds that role.
 CREATE TABLE IF NOT EXISTS memberships (
@@ -348,6 +369,19 @@ def set_email(path: Path, user_id: int, email: str) -> None:
             connection.execute("DELETE FROM user_emails WHERE user_id = ?", (user_id,))
 
 
+def display_for(path: Path, user_id: int) -> tuple[str, bool, bool]:
+    with closing(connect(path)) as conn:
+        row = conn.execute("SELECT size, compact, reduced FROM user_display WHERE user_id=?",
+                           (user_id,)).fetchone()
+        return (row[0], bool(row[1]), bool(row[2])) if row else ("Default", False, False)
+
+
+def set_display(path: Path, user_id: int, size: str, compact: bool, reduced: bool) -> None:
+    with closing(connect(path)) as conn, conn:
+        conn.execute("INSERT OR REPLACE INTO user_display VALUES (?, ?, ?, ?)",
+                     (user_id, size, compact, reduced))
+
+
 def theme_for(path: Path, user_id: int) -> str | None:
     """Return the site colours of account `user_id`, or None if it has none."""
     with closing(connect(path)) as connection:
@@ -451,4 +485,6 @@ def tombstone_user(path: Path, user_id: int) -> None:
             (f"{DELETED_PREFIX}{user_id}", user_id))
         connection.execute("DELETE FROM user_emails WHERE user_id = ?", (user_id,))
         connection.execute("DELETE FROM user_themes WHERE user_id = ?", (user_id,))
+        connection.execute("DELETE FROM user_display WHERE user_id = ?", (user_id,))
+        connection.execute("DELETE FROM campaign_activity WHERE user_id = ?", (user_id,))
         _raise_epoch(connection, user_id)

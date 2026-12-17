@@ -228,7 +228,20 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         def poll_save() -> None:
             # A deleted or evicted context no longer owns a save destination.
             if ctx.save_path is not None:
-                auto.poll(ctx.character)
+                if auto.poll(ctx.character):
+                    save_status.text = "Saved"
+                elif ctx.character_dirty:
+                    save_status.text = "Save failed"
+
+        def pending_save() -> None:
+            if ctx.save_path is None:
+                return
+            if not ctx.character_dirty:
+                save_status.text = "Saved"
+            elif save_status.text != "Save failed":
+                save_status.text = "Saving…"
+
+        ui.timer(0.5, pending_save)
 
         ui.timer(saving.AUTOSAVE_SECONDS, poll_save)
         ui.context.client.on_delete(poll_save)
@@ -296,9 +309,11 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
         try:
             ctx.save_current(ctx.character)
         except Exception as ex:                     # noqa: BLE001 - surface write errors
+            save_status.text = "Save failed"
             ui.notify(f"Save failed: {ex}", type="negative")
             return
         auto.reset(ctx.character)
+        save_status.text = "Saved"
         ui.notify(f"Saved {target.name}", type="positive")
 
     async def save() -> None:
@@ -573,6 +588,9 @@ def build_app(ruleset: RuleSet, character: Character, save_path: Path,
                     "Storyteller view — track the whole party at once")
                 ui.button("New", icon="note_add", on_click=confirm_new).props(
                     "flat dense no-caps color=white").mark("top-bar-new")
+            if hosted:
+                save_status = ui.label("Saved").props("role=status").classes(
+                    "text-white text-xs").mark("save-status")
             ui.button("Save", icon="save",
                       on_click=save).props("flat dense no-caps color=white").mark("top-bar-save")
             lock_button = ui.button("Finish & Lock", icon="lock", on_click=finish).props(

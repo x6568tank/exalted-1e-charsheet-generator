@@ -23,6 +23,7 @@ from pathlib import Path
 
 from nicegui import ui
 
+from ..ui import wiki_view
 from ..editor_context import HostedContext
 from .. import custom_content, persistence, rules_db
 from ..server import (account_page, auth, characters, chrome, config, crawl, db, home,
@@ -99,8 +100,9 @@ def build_server(session_root: Path | None = None,
     public.register_public_pages()
     site.register_theme_route()
     wiki_book = rules_db.load_ruleset(_DATA_DIR)
-    wiki.register_wiki(wiki_book)
-    crawl.register_crawl_files(wiki_book)
+    entries = wiki_view.entry_index(wiki_book)
+    wiki.register_wiki(wiki_book, entries)
+    crawl.register_crawl_files(list(entries))
     store = characters.CharacterStore(db_path=database, root=root)
     # ⚠ ONE store for the process. It holds the join throttle, and a second store
     # has a second count.

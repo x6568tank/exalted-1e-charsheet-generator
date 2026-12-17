@@ -1,10 +1,4 @@
-"""
-server/account_page.py — `/account`: the email, the password, the logins and the
-delete of the account of the request. docs/plans/account-management.md.
-
-Each change asks for the current password. The gate sends a visitor with no login
-to the login page first.
-"""
+"""Hosted account settings."""
 
 from __future__ import annotations
 
@@ -14,7 +8,7 @@ from urllib.parse import quote
 
 from nicegui import run, ui
 
-from . import accounts, auth, db, nav, site
+from . import accounts, auth, db, nav, quota, site
 from .characters import CharacterStore
 from .session import SessionRegistry
 from .tables import TableStore
@@ -75,16 +69,25 @@ def register_account_page(db_path: Path, characters: CharacterStore, tables: Tab
             return None
         auth.bind_page(user_id)
         username = auth.current_username() or ""
-        (email_card, name_card, password_card, logins_card, colours_card,
-         delete_card) = auth.form_frame("account", username, cards=6, grid=True)
+        email_card, name_card, storage_card, colours_card, password_card, logins_card, delete_card = (
+            auth.form_frame("account", username, sections=(
+                ("Profile", 3), ("Appearance", 1), ("Security", 2), ("Danger Zone", 1))))
+
+        with storage_card.classes("account-storage"):
+            ui.html("<h3>Storage</h3>", sanitize=False)
+            used = quota.folder_size(characters.account_dir(user_id))
+            limit = quota.QUOTA_BYTES
+            size = f"{used / 1024:.1f} KB" if used < 1024**2 else f"{used / 1024**2:.2f} MB"
+            ui.label(f"{size} of {limit / 1024**2:g} MB used").mark("account-storage")
+            ui.linear_progress(value=min(used / limit, 1), show_value=False, size="8px").props(
+                'rounded aria-label="Account storage"')
 
         with email_card:
-            auth.form_heading("Account", f"Logged in as {username}.")
+            ui.html("<h3>Email</h3>", sanitize=False)
             stored = db.email_for(db_path, user_id)
             email = ui.input("Email", value=stored or "").classes("w-full").mark(
                 "account-email")
-            email.props["hint"] = ("The server admin sends a new password only to "
-                                   "this address.")
+            email.props["hint"] = "Used for password recovery."
             email_password = _password("Current password", "account-email-password")
             email_message = _message()
             if stored is None:
@@ -106,7 +109,7 @@ def register_account_page(db_path: Path, characters: CharacterStore, tables: Tab
                 "unelevated").classes("w-full q-mt-md").mark("account-email-save")
 
         with name_card:
-            ui.html("<h1>Username</h1>", sanitize=False)
+            ui.html("<h3>Username</h3>", sanitize=False)
             new_name = ui.input("New username").classes("w-full").mark("account-username")
             new_name.props["hint"] = (f"{db.USERNAME_RULE} Case-sensitive. Your old "
                                       "name becomes free for others.")
@@ -134,11 +137,12 @@ def register_account_page(db_path: Path, characters: CharacterStore, tables: Tab
                 "unelevated").classes("w-full q-mt-md").mark("account-username-save")
 
         with password_card:
-            ui.html("<h1>Password</h1>", sanitize=False)
+            ui.html("<h3>Password</h3>", sanitize=False)
             current = _password("Current password", "account-current")
             new = _password("New password", "account-new")
             new.props["hint"] = f"At least {db.MIN_PASSWORD_LENGTH} characters."
-            again = _password("New password again", "account-again")
+            auth.password_feedback(new)
+            again = _password("Confirm password", "account-again")
             password_message = _message()
 
             async def change() -> None:
@@ -165,9 +169,8 @@ def register_account_page(db_path: Path, characters: CharacterStore, tables: Tab
                 "unelevated").classes("w-full q-mt-md").mark("account-password-save")
 
         with logins_card:
-            ui.html("<h1>Devices</h1>", sanitize=False)
-            ui.html('<p class="lead muted">End each login but this one: another '
-                    'computer, a phone, a borrowed browser.</p>', sanitize=False)
+            ui.html("<h3>Devices</h3>", sanitize=False)
+            ui.label("Keep this session and sign out everywhere else.").classes("muted")
             logins_message = _message()
 
             def log_out_others() -> None:
@@ -181,17 +184,35 @@ def register_account_page(db_path: Path, characters: CharacterStore, tables: Tab
                 "w-full q-mt-sm").mark("account-logout-others")
 
         with colours_card.mark("account-colours"):
-            ui.html("<h1>Site colours</h1>", sanitize=False)
-            ui.html('<p class="lead muted">The colours of each page that shows no one '
-                    'character. A character keeps the colours of its splat. Each '
-                    'device of this account shows the choice.</p>' + site.theme_choices(nav.ACCOUNT_PATH),
-                    sanitize=False)
+            ui.html("<h3>Site colours</h3>", sanitize=False)
+            ui.html('<p class="lead muted">Choose site colours across devices. Characters keep '
+                    'their own colours.</p>' + site.theme_choices(nav.ACCOUNT_PATH), sanitize=False)
+
+            ui.html("<h3>Display</h3>", sanitize=False)
+            size, compact, reduced = db.display_for(db_path, user_id)
+            sizes = ["Default", "Large", "Larger"]
+            text_size = ui.select(sizes, value=size, label="Text size").mark("display-size")
+            density = ui.toggle(["Comfortable", "Compact"],
+                                value="Compact" if compact else "Comfortable").props(
+                "no-caps").mark("display-density")
+            motion = ui.switch("Reduce motion", value=reduced).mark("display-motion")
+
+            def update_display() -> None:
+                if text_size.value not in sizes:
+                    return
+                settings = (text_size.value, density.value == "Compact", bool(motion.value))
+                db.set_display(db_path, user_id, *settings)
+                ui.query("html").classes(remove="large larger compact reduced",
+                                         add=site.display_classes(*settings))
+
+            for control in (text_size, density, motion):
+                control.on_value_change(update_display)
 
         delete_card.classes(add="danger")
         with delete_card:
-            ui.html("<h1>Delete account</h1>", sanitize=False)
-            text = ('<p class="lead muted">This deletes each of your characters, your '
-                    'campaign copies and your homebrew. It cannot be undone.</p>')
+            ui.html("<h3>Delete account</h3>", sanitize=False)
+            text = ('<p class="lead muted">Permanently delete your characters, '
+                    'campaign copies and homebrew.</p>')
             campaigns = accounts.campaigns_run(tables, user_id)
             if campaigns:
                 # ⚠ A list inside a <p> is invalid HTML. The browser moves it out.
@@ -203,12 +224,28 @@ def register_account_page(db_path: Path, characters: CharacterStore, tables: Tab
                          'Each player keeps a copy of their character.</p>'
                          f'<ul class="campaigns">{names}</ul>')
             ui.html(text, sanitize=False)
+            dialog = ui.dialog().props('aria-label="Confirm account deletion"').mark("account-delete-dialog")
+            ui.button("Delete account", icon="delete_forever", on_click=dialog.open).props(
+                "outline color=negative").classes("self-start").mark("account-delete-open")
+
+        with dialog, ui.card().classes("w-full max-w-md"):
+            ui.label(f"Delete {username} permanently?").classes("text-xl font-bold break-all")
+            ui.html(text, sanitize=False)
             delete_password = _password("Current password", "account-delete-password")
             delete_message = _message()
+
+            def clear_confirmation() -> None:
+                delete_password.value = ""
+                delete_message.text = ""
+
+            dialog.on_value_change(clear_confirmation)
+            ui.button("Cancel", on_click=dialog.close).props("flat").mark("account-delete-cancel")
 
             async def delete() -> None:
                 if not await _password_ok(db_path, user_id, throttle, delete_password,
                                           delete_message):
+                    return
+                if not dialog.value:
                     return
                 accounts.delete_account(user_id, characters=characters, tables=tables,
                                         sessions=sessions)

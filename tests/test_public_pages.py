@@ -130,6 +130,11 @@ async def test_wiki_tree_links_and_focus(user: User) -> None:
     listing = (await get("/wiki/charms?splat=Solar&category=melee")).text
     assert 'href="/wiki/charms?splat=Solar&amp;category=melee&amp;tree=1"' in listing
     assert "tree-canvas" not in listing.split("<main", 1)[1]
+    trail = ('<a href="/wiki/charms">Charms</a> › <a href="/wiki/charms?splat=Solar">Solar Exalted</a>'
+             ' › <a href="/wiki/charms?splat=Solar&amp;category=melee">Melee</a>')
+    assert trail in listing
+    assert trail in (await get("/wiki/charms/solar.melee.excellent-strike")).text
+    assert trail in (await get("/wiki/charms?splat=Solar&category=melee&tree=1")).text
     for path, charm in (("/wiki/martial-arts/snake?tree=1", "solar.martial-arts.snake-form"),
                         ("/wiki/charms?splat=Solar&category=melee&tree=1", "solar.melee.excellent-strike")):
         response = await get(f"{path}&focus={charm}")
@@ -250,7 +255,7 @@ async def test_the_wiki_does_not_show_homebrew(user: User, homebrew_library) -> 
     page = await user.http_client.get(f"/wiki/charms/{state.HOMEBREW_ID}")
     assert page.status_code == 404, "The wiki shows a homebrew Charm."
 
-    for path in ("/wiki/charms?q=Zanzibar+Quokka", "/wiki?q=Zanzibar+Quokka",
+    for path in ("/wiki/titles.json", "/wiki/charms?q=Zanzibar+Quokka", "/wiki?q=Zanzibar+Quokka",
                  "/wiki/charms?splat=Solar&category=melee"):
         response = await user.http_client.get(path)
         assert response.status_code == 200
@@ -608,3 +613,16 @@ async def test_the_sitemap_takes_the_scheme_of_the_request(user: User) -> None:
     response = await user.http_client.get("/sitemap.xml", headers={"host": "lan.test:8080"})
 
     assert _locs(response.text)[0] == "http://lan.test:8080/"
+
+
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_wiki_titles_and_adjacent_charms(user: User, book) -> None:
+    titles = (await user.http_client.get("/wiki/titles.json")).json()
+    melee = wv.charm_list(book, splat="Solar", category="melee").rows
+    previous, current, following = melee[:3]
+    assert titles[current.href] == current.title
+    html = (await user.http_client.get(current.href)).text
+    assert f'rel="prev" href="{previous.href}"' in html
+    assert f'rel="next" href="{following.href}"' in html
+    assert 'class="run bookmark"' in html
+    assert 'class="run copy-link"' in (await user.http_client.get("/wiki/charms?q=Strike")).text

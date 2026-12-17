@@ -43,7 +43,7 @@ from ..ui import builder, saving, theme, upload_check
 from ..ui.assets import cytoscape_head_html
 from ..ui import custom as custom_mod
 from ..ui import view as viewmod
-from . import chrome, site
+from . import activity, chrome, site
 from .campaigns import HomeCampaigns
 from .characters import CharacterRow, CharacterStore, CharacterStoreError
 from .quota import QuotaExceeded
@@ -148,6 +148,7 @@ def register_character_pages(store: CharacterStore, rulesets: Rulesets,
             _not_found()
             return
         ctx = sessions.ctx_for(row.id)
+        activity.open_character(store.db_path, row.id)
         # ⚠ A leave, a remove, a campaign delete or a sent draft changes the row
         # after the context exists. Update the context in place: an open page and
         # the table view hold this context and its Character.
@@ -252,6 +253,22 @@ def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
             return
         ui.navigate.to(character_url(copy.id))
 
+    def duplicate(row: CharacterRow) -> None:
+        source = store.owned(user_id, row.id)
+        if source is None or source.is_copy:
+            ui.notify("Character unavailable.", type="warning")
+            return
+        try:
+            ctx = sessions.peek(row.id)
+            original = ctx.character if ctx else store.load(source)
+            draft = lifecycle.unlock_chargen(original.model_copy(deep=True))
+            draft.name = f"{draft.name or 'Unnamed character'} (copy)"
+            created = store.create(user_id, draft)
+        except (OSError, ValueError, QuotaExceeded) as ex:
+            ui.notify(f"Duplicate failed: {ex}", type="warning")
+            return
+        ui.navigate.to(character_url(created.id))
+
     def confirm_delete(row: CharacterRow, name: str) -> None:
         with ui.dialog() as dialog, ui.card().classes(f"w-[28rem] p-4 gap-2 {pal.card_solid}"):
             ui.label(f"Delete {name}?").classes("text-base font-bold")
@@ -318,50 +335,124 @@ def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
         rows = store.list_for(user_id)
         entries = {row.id: chrome.entry(store, ruleset, row) for row in rows}
         characters = [row for row in rows if not row.is_copy]
-        copies = [row for row in rows if row.is_copy]
         bases = {row.id: entries[row.id].name for row in characters
                  if entries[row.id].stage == "Base"}
         campaign_names = campaigns.table_names()
 
-        chrome.section_label(pal, "CHARACTERS", len(characters))
-        if not characters:
-            with ui.card().classes(f"w-full p-8 items-center gap-1 {pal.card_soft}"):
-                ui.icon("person_add").classes("text-5xl opacity-40")
-                ui.label("No characters yet").classes("text-base font-bold")
-                ui.label("Create a character or import a .character.json file.").classes("text-sm opacity-70")
-        with chrome.grid():
-            for row in characters:
-                entry = entries[row.id]
-                draft_for = tables.draft_table(row.id)
-                detail = (f"For {campaign_names[draft_for]}"
-                          if draft_for in campaign_names else None)
-                with chrome.character_card(entry, row, detail=detail):
-                    if entry.stage == "Base":
-                        ui.button("Campaign copy", icon="content_copy",
-                                  on_click=lambda _=None, r=row: make_copy(r)).props(
-                            "flat dense no-caps size=sm").mark(f"home-copy-{row.id}") \
-                            .tooltip("Make a campaign copy to play and advance")
-                        ui.button("Join", icon="group_add",
-                                  on_click=lambda _=None, r=row.id:
-                                  campaigns.open_join(bases, r)).props(
-                            "flat dense no-caps size=sm").mark(f"home-join-with-{row.id}") \
-                            .tooltip("Join a campaign with this character")
-                    _delete_button(row, entry.name)
+        pinned, recent, played = activity.home(store.db_path, user_id)
+        links = [(entries[k].name, character_url(k)) for k in recent if k in entries][:3]
+        links += [(campaign_names[k], chrome.table_url(k)) for k in played if k in campaign_names][:3]
+        if links:
+            with ui.row().classes("items-center gap-3").mark("home-recent"):
+                ui.label("Recently opened").classes("text-sm font-semibold")
+                for name, url in links:
+                    ui.link(name, url).classes("truncate max-w-48")
 
-        chrome.section_label(pal, "CAMPAIGN COPIES", len(copies))
-        if not copies:
-            ui.label("Make a campaign copy of a base character to earn XP.").classes("text-sm opacity-70")
-        with chrome.grid():
-            for row in copies:
-                entry = entries[row.id]
-                origin = (f"Copy of {entries[row.base_id].name}" if row.base_id in entries
-                          else "Its base is deleted")
-                if row.table_id in campaign_names:
-                    origin += f" · In {campaign_names[row.table_id]}"
-                with chrome.character_card(entry, row, detail=origin):
-                    _delete_button(row, entry.name)
+        def pin_button(row: CharacterRow) -> None:
+            def toggle() -> None:
+                if activity.toggle_pin(store.db_path, user_id, row.id):
+                    pinned.add(row.id)
+                else:
+                    pinned.discard(row.id)
+                cards.refresh()
 
-        campaigns.draw(bases, {row_id: e.name for row_id, e in entries.items()})
+            active = row.id in pinned
+            label = "Unpin" if active else "Pin"
+            ui.button(icon="star" if active else "star_border", on_click=toggle).props(
+                f'flat dense round size=sm aria-label="{label}"').mark(
+                f"home-pin-{row.id}").tooltip(label)
+
+        drafts = {row.id: tables.draft_table(row.id) for row in characters}
+
+        @ui.refreshable
+        def cards() -> None:
+            query = (search.value or "").strip().casefold()
+            matches = [row for row in rows
+                       if (not kind.value or entries[row.id].exalt_type == kind.value)
+                       and (not stage.value or entries[row.id].stage == stage.value)
+                       and query in f"{entries[row.id].name} {entries[row.id].kind}".casefold()]
+            if order.value == "Newest first":
+                matches.reverse()
+            elif order.value == "Name A–Z":
+                matches.sort(key=lambda row: entries[row.id].name.casefold())
+            matches.sort(key=lambda row: row.id not in pinned)
+            if not matches:
+                ui.label("No matching characters.")
+                return
+            filtered = bool(query or kind.value or stage.value)
+            originals = [row for row in matches if not row.is_copy]
+            copies = [row for row in matches if row.is_copy]
+            if originals or not filtered:
+                draw_characters(originals)
+            if copies or not filtered:
+                draw_copies(copies)
+
+        def draw_characters(characters: list[CharacterRow]) -> None:
+            chrome.section_label(pal, "CHARACTERS", len(characters))
+            if not characters:
+                with ui.card().classes(f"w-full p-8 items-center gap-1 {pal.card_soft}"):
+                    ui.icon("person_add").classes("text-5xl opacity-40")
+                    ui.label("No characters yet").classes("text-base font-bold")
+                    ui.label("Create a character or import a .character.json file.").classes("text-sm opacity-70")
+            with chrome.grid():
+                for row in characters:
+                    entry = entries[row.id]
+                    draft_for = drafts[row.id]
+                    detail = (f"For {campaign_names[draft_for]}"
+                              if draft_for in campaign_names else None)
+                    with chrome.character_card(entry, row, detail=detail):
+                        pin_button(row)
+                        if entry.stage != "Unreadable":
+                            ui.button(icon="file_copy", on_click=lambda _, r=row: duplicate(r)).props(
+                                'flat dense round size=sm aria-label="Duplicate as draft"').mark(
+                                f"home-duplicate-{row.id}").tooltip("Duplicate as draft")
+                        if entry.stage == "Base":
+                            ui.button("Campaign copy", icon="content_copy",
+                                      on_click=lambda _=None, r=row: make_copy(r)).props(
+                                "flat dense no-caps size=sm").mark(f"home-copy-{row.id}") \
+                                .tooltip("Make a campaign copy to play and advance")
+                            ui.button("Join", icon="group_add",
+                                      on_click=lambda _=None, r=row.id:
+                                      campaigns.open_join(bases, r)).props(
+                                "flat dense no-caps size=sm").mark(f"home-join-with-{row.id}") \
+                                .tooltip("Join a campaign with this character")
+                        _delete_button(row, entry.name)
+
+        def draw_copies(copies: list[CharacterRow]) -> None:
+            chrome.section_label(pal, "CAMPAIGN COPIES", len(copies))
+            if not copies:
+                ui.label("Make a campaign copy of a base character to earn XP.").classes("text-sm opacity-70")
+            with chrome.grid():
+                for row in copies:
+                    entry = entries[row.id]
+                    origin = (f"Copy of {entries[row.base_id].name}" if row.base_id in entries
+                              else "Its base is deleted")
+                    if row.table_id in campaign_names:
+                        origin += f" · In {campaign_names[row.table_id]}"
+                    with chrome.character_card(entry, row, detail=origin):
+                        pin_button(row)
+                        _delete_button(row, entry.name)
+
+        if rows:
+            types = sorted({e.exalt_type for e in entries.values() if e.exalt_type})
+            stages = sorted({e.stage for e in entries.values()})
+            with ui.row().classes("w-full items-center gap-2"):
+                search = ui.input("Search characters").props("clearable dense outlined").classes(
+                    "character-search w-full sm:flex-1 min-w-40").mark("home-search")
+                kind = ui.select(types, label="Exalt type").mark("home-type")
+                stage = ui.select(stages, label="Status").mark("home-status")
+                for field in (kind, stage):
+                    field.props("clearable dense outlined").classes("flex-1 min-w-32")
+                order = ui.select(["Oldest first", "Newest first", "Name A–Z"],
+                                  label="Sort by", value="Oldest first").props(
+                    "dense outlined").classes("flex-1 min-w-36").mark("home-sort")
+            for field in (search, kind, stage, order):
+                field.on_value_change(lambda: cards.refresh())
+            cards()
+        else:
+            draw_characters([])
+            draw_copies([])
+        campaigns.draw(bases, {row_id: e.name for row_id, e in entries.items()}, played)
 
     def _delete_button(row: CharacterRow, name: str) -> None:
         ui.button(icon="delete_outline",
@@ -371,6 +462,7 @@ def _build_home(store: CharacterStore, tables: TableStore, rulesets: Rulesets,
 
     campaigns = HomeCampaigns(tables, store, user_id, refresh=lambda: listing.refresh())
 
+    ui.add_body_html(site.SEARCH_SHORTCUT)
     with characters_panel:
         listing()
 
@@ -417,6 +509,7 @@ def _build_base(store: CharacterStore, sessions: SessionRegistry[HostedContext],
 
     with chrome.header(pal, f"Exalted 1e — {pal.splat_label} Base"):
         chrome.home_button()
+        ui.label("› " + (character.name or "Unnamed character")).classes("text-white truncate max-w-48")
         ui.button("Make a campaign copy", icon="content_copy", on_click=make_copy).props(
             "flat color=white").mark("base-copy")
         ui.button("Unlock to edit", icon="lock_open", on_click=unlock).props(

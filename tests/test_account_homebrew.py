@@ -142,7 +142,7 @@ async def test_a_hosted_save_carries_the_accounts_homebrew(create_user) -> None:
     ctx.character.charms.append(charm_id)
 
     user.find("top-bar-save").click()
-    await user.should_see("Saved")
+    await user.should_see(f"Saved {ctx.save_path.name}")
 
     saved = ctx.save_path.read_text()
     assert charm_id in saved and "custom_definitions" in saved

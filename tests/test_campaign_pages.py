@@ -245,6 +245,7 @@ async def test_the_storyteller_card_shows_the_code_and_the_waiting_count(
 
     await st.should_see(table.join_code)
     await st.should_see("1 request waiting")
+    await st.should_see(marker="copy-join-code")
 
 
 @pytest.mark.asyncio

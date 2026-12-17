@@ -8,6 +8,7 @@ imports the other.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -61,6 +62,7 @@ def table_menu(pal) -> ui.dialog:
 
 
 def _nav_content(drawer, close, pal, live: bool, current: str) -> None:
+    site.apply_display()
     with drawer:
         with ui.row().classes(
                 "w-full items-center gap-3 px-4 h-16 no-wrap cursor-pointer text-white "
@@ -78,7 +80,10 @@ def _nav_content(drawer, close, pal, live: bool, current: str) -> None:
                 break
             if number:
                 ui.separator().classes("my-1")
+            categories = None
             for link in group:
+                if link.key == "wiki-category" and categories is None:
+                    categories = ui.expansion("Wiki categories").classes("w-full pl-6").mark("nav-wiki-categories")
                 if not link.href:
                     with ui.item().classes("text-[13.5px] opacity-75").mark("nav-account"):
                         with ui.item_section().props("avatar").classes("min-w-0 pr-4"):
@@ -87,6 +92,8 @@ def _nav_content(drawer, close, pal, live: bool, current: str) -> None:
                     continue
                 item = ui.item().props("clickable tag=a").classes(
                     "min-h-0 py-1 pl-10 text-[13.5px]" if link.sub else "font-medium")
+                if link.key == "wiki-category":
+                    item.move(categories)
                 item.props["href"] = link.href
                 if link.new_tab:
                     item.props["target"] = "_blank"
@@ -146,7 +153,7 @@ def table_not_found() -> None:
 
 
 def home_button() -> None:
-    ui.button("Home", icon="home", on_click=lambda: ui.navigate.to(HOME_PATH)).props(
+    ui.button("Home", icon="chevron_left", on_click=lambda: ui.navigate.to(HOME_PATH)).props(
         "flat dense no-caps color=white").mark("top-bar-home")
 
 
@@ -154,6 +161,20 @@ def logout_button() -> None:
     ui.button(nav.logout_label(auth.current_username()), icon="account_circle",
               on_click=lambda: ui.navigate.to("/logout")).props(
         "flat no-caps color=white").mark("top-bar-logout")
+
+
+def copy_join_code(code: str) -> None:
+    button = ui.button(icon="content_copy").props(
+        'flat dense round aria-label="Copy join code"').mark("copy-join-code")
+    button.tooltip("Copy join code")
+    button.on("click", js_handler="""async () => {
+        try {
+            await navigator.clipboard.writeText(%s);
+            Quasar.Notify.create({message: 'Join code copied', timeout: 1500});
+        } catch {
+            Quasar.Notify.create({message: 'Select the code and copy it manually.', type: 'warning'});
+        }
+    }""" % json.dumps(code))
 
 
 def grid():

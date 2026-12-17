@@ -71,7 +71,7 @@ from ..ui import adversaries as adversaries_mod
 from ..ui import play as play_mod
 from ..ui import saving, theme
 from ..ui import view as viewmod
-from . import auth, chrome, nav, site
+from . import activity, auth, chrome, nav, site
 from .characters import CharacterRow, CharacterStore
 from .quota import QuotaExceeded
 from .rulesets import Rulesets
@@ -123,11 +123,6 @@ AWARDS_SHOWN = 10
 
 GONE = "You are no longer in this campaign."
 COPY_GONE = "That character is no longer in this campaign."
-
-
-def _open_as_key(table_id: str) -> str:
-    """The key in `app.storage.user` of the "Open as" choice for `table_id`."""
-    return f"table-open-as:{table_id}"
 
 
 def register_table_page(tables: TableStore, store: CharacterStore, rulesets: Rulesets,
@@ -238,6 +233,11 @@ class _TableView:
         self._digests: dict[str, object] = {}
         self._sides_key = None
         self._log_version = None
+        self._open_choice, self._tab, self._seen = activity.open_campaign(store.db_path, user_id, table.id)
+        if self._open_choice is None:
+            self._open_choice = app.storage.user.get(f"table-open-as:{table.id}")
+        self._log_visible = False
+        self._collapsed: set[str] = set()
         # The keys of the compact cards that show their stats: "adv:<id>", "npc:<id>".
         self._expanded: set[str] = set()
         # The combatants that the Storyteller unticked at the last initiative roll.
@@ -288,13 +288,13 @@ class _TableView:
         """Return the copy that the viewer opens as, or None to spectate. For the
         Storyteller, None is the Storyteller view.
 
-        The choice is in `app.storage.user`. A choice that is not a copy of the
-        viewer in the table gives the first copy of the viewer. ⚠ The Storyteller
+        A stale choice gives the first copy of the viewer.
+        ⚠ The Storyteller
         with no choice gets the Storyteller view (human's ruling): an NPC in YOU
         PLAY has no switch, and the other NPCs lose their live controls.
         """
         mine = self.mine(copies)
-        stored = app.storage.user.get(_open_as_key(self.table.id))
+        stored = self._open_choice
         if stored == SPECTATE or (self.is_st and stored is None):
             return None
         for row in mine:
@@ -499,7 +499,10 @@ class _TableView:
         self.tools_drawer.show()
 
     def _open_as(self, value: str) -> None:
-        app.storage.user[_open_as_key(self.table.id)] = value
+        if value != SPECTATE and value not in {r.id for r in self.mine(self.copies())}:
+            return
+        self._open_choice = value
+        activity.remember(self.store.db_path, self.user_id, self.table.id, open_as=value)
         if self.board_panel is not None:
             self.board_panel.sync_mode()
         copies = self.copies()
@@ -904,15 +907,23 @@ class _TableView:
     # ---- the right rail ----------------------------------------------------- #
 
     def _right_rail(self) -> None:
-        with ui.tabs(value="log").props("dense no-caps align=justify").classes(
+        allowed = ["log", "notes", "pools"] + (["st"] if self.is_st else [])
+        initial = self._tab if self._tab in allowed else "log"
+
+        def select_tab(e) -> None:
+            if e.value in allowed:
+                activity.remember(self.store.db_path, self.user_id, self.table.id, tab=e.value)
+
+        with ui.tabs(value=initial, on_change=select_tab).props("dense no-caps align=justify").classes(
                 "w-full table-tabs") as tabs:
-            ui.tab("log", label="Log").mark("tab-log")
+            with ui.tab("log", label="Log").mark("tab-log"):
+                self.unread = ui.badge(color="red").props("floating").mark("log-unread")
             ui.tab("notes", label="Notes").mark("tab-notes")
             ui.tab("pools", label="Pools").mark("tab-pools")
             if self.is_st:
                 ui.tab("st", label="ST").mark("tab-st")
-        self.tabs = tabs
-        with ui.tab_panels(tabs, value="log", animated=False).classes(
+        self.tabs = tabs.mark("table-tabs")
+        with ui.tab_panels(tabs, value=initial, animated=False).classes(
                 "w-full bg-transparent"):
             with ui.tab_panel("log").classes("p-0 gap-1"):
                 self._log_panel()
@@ -1041,6 +1052,22 @@ class _TableView:
             "w-full h-[calc(100dvh-15rem)] min-h-32").props(
             'content-style="width:100%" content-active-style="width:100%"').mark(
             "log-area")
+        ui.on("logVisibility", lambda e: self._visibility(e.args))
+        self.log_area.on("vnodeMounted", js_handler="""({el}) => {
+            let visible = false;
+            const report = () => emitEvent('logVisibility', visible && !document.hidden);
+            const observer = new IntersectionObserver(([entry]) => {
+                visible = entry.isIntersecting;
+                report();
+            });
+            observer.observe(el);
+            document.addEventListener('visibilitychange', report);
+            el.cleanup = () => {
+                observer.disconnect();
+                document.removeEventListener('visibilitychange', report);
+                emitEvent('logVisibility', false);
+            };
+        }""").on("vnodeBeforeUnmount", js_handler="({el}) => el.cleanup?.()")
         with self.log_area:
             self.log_list = ui.column().classes("w-full gap-1").mark("log-list")
         with ui.column().classes("w-full gap-1 pt-1").style(
@@ -1067,6 +1094,17 @@ class _TableView:
                     "Send (Enter)")
         self._draw_log()
 
+    def _visibility(self, visible: bool) -> None:
+        self._log_visible = visible
+        if visible:
+            self._mark_seen()
+
+    def _mark_seen(self) -> None:
+        self.unread.set_visibility(False)
+        if self._log_version and self._log_version > self._seen:
+            self._seen = self._log_version
+            activity.remember(self.store.db_path, self.user_id, self.table.id, seen=self._seen)
+
     def _draw_log(self) -> None:
         """Draw the entries of the Log, the oldest first, and scroll to the newest.
 
@@ -1076,6 +1114,12 @@ class _TableView:
         entries = self.log.entries(self.table.id)
         shown = self._log_version or 0
         self._log_version = entries[-1].id if entries else 0
+        if self._log_visible:
+            self._mark_seen()
+        else:
+            count = sum(e.id > self._seen and e.user_id != self.user_id for e in entries)
+            self.unread.set_text(str(count))
+            self.unread.set_visibility(bool(count))
         names: dict[int, str] = {}
         if shown and entries and entries[-1].id >= shown:
             entries = [entry for entry in entries if entry.id > shown]
@@ -1145,6 +1189,16 @@ class _TableView:
                             ui.chip(f"{name} · watching", icon="visibility").props(
                                 "outline dense")
 
+    def _section(self, label: str):
+        def changed(e) -> None:
+            if e.value:
+                self._collapsed.discard(label)
+            else:
+                self._collapsed.add(label)
+
+        return ui.expansion(label, value=label not in self._collapsed, on_value_change=changed).props(
+            "dense header-class=text-weight-bold").classes("w-full")
+
     def _draw_st(self) -> None:
         """Draw the ST tab: the join code, the requests, Grant XP and the awards, the
         members, the characters, and Delete campaign."""
@@ -1160,9 +1214,10 @@ class _TableView:
                 ui.label("Roll 1d10 + rating (p.227) and post turn order to the Log.").classes("text-xs opacity-70")
             with ui.column().classes("w-full gap-0").mark("table-code"):
                 _heading(pal, "JOIN CODE")
-                with ui.row().classes("w-full items-center justify-between no-wrap"):
+                with ui.row().classes("w-full items-center justify-between gap-1"):
                     ui.label(self.table.join_code).classes(
                         "text-2xl font-mono font-bold").mark("table-code-text")
+                    chrome.copy_join_code(self.table.join_code)
                     ui.button("New code", icon="autorenew",
                               on_click=self._confirm_new_code).props(
                         "flat dense no-caps size=sm").mark("st-new-code")
@@ -1170,12 +1225,15 @@ class _TableView:
             _requests(self.pal, self.tables, self.store, self.rulesets, self.user_id,
                       self.table, self._approve, self._reject)
             self._proposals()
-            self._grant_form(copies)
-            self._awards()
-            self._house_rules()
-            self._st_members(copies)
-            self._st_characters(copies)
-            self._st_drafts()
+            with self._section("Experience"):
+                self._grant_form(copies)
+                self._awards()
+            with self._section("Creation rules"):
+                self._house_rules()
+            with self._section("Campaign roster"):
+                self._st_members(copies)
+                self._st_characters(copies)
+                self._st_drafts()
             ui.separator()
             ui.button("Delete campaign", icon="delete_forever",
                       on_click=self._confirm_delete).props(

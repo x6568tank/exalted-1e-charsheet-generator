@@ -68,7 +68,7 @@ def test_a_visitor_gets_log_in_and_sign_up_and_no_campaigns(campaigns) -> None:
 
 
 def test_an_account_gets_its_campaigns_below_your_characters(campaigns) -> None:
-    (places, _reference, account) = nav.groups("gil")
+    (places, account, _reference) = nav.groups("gil")
     assert [link.label for link in places] == [
         "Front page", "Your characters", "Nexus Nights", "<b>Loud</b>"]
     assert [link.sub for link in places] == [False, False, True, True]
@@ -76,7 +76,7 @@ def test_an_account_gets_its_campaigns_below_your_characters(campaigns) -> None:
 
 
 def test_the_account_group_names_the_login_and_is_not_a_link(campaigns) -> None:
-    (_places, _reference, account) = nav.groups("gil")
+    (_places, account, _reference) = nav.groups("gil")
     (who, _settings, _logout) = account
     assert who.label == "Logged in as gil"
     assert who.href == "", "The account line is a link."
@@ -89,7 +89,7 @@ def test_the_menu_lists_each_wiki_section() -> None:
 
 
 def test_a_live_page_opens_the_wiki_and_about_in_a_new_tab(campaigns) -> None:
-    (places, reference, account) = nav.groups("gil", live=True)
+    (places, account, reference) = nav.groups("gil", live=True)
     assert all(link.new_tab for link in reference)
     assert not any(link.new_tab for link in places + account)
     assert not any(link.new_tab for link in _links(nav.groups("gil")))
@@ -110,6 +110,8 @@ def test_the_html_bar_names_the_login_in_the_menu_and_the_log_out_button(campaig
     html = site.header_bar("", "gil")
     drawer = html[html.index('<nav class="drawer"'):html.index("</nav>")]
     quick = html[html.index('<nav class="quick"'):]
+    assert drawer.index("Account settings") < drawer.index("Wiki categories")
+    assert "<details><summary>Wiki categories</summary>" in drawer
     assert "Logged in as gil" in drawer
     assert '<a href=""' not in drawer, "The account line is a link."
     assert nav.logout_label("gil") in quick
@@ -204,6 +206,8 @@ async def test_the_home_menu_lists_the_campaigns_of_the_account(user: User) -> N
     assert chrome.table_url(mine.id) in items
     assert chrome.table_url(theirs.id) not in items
     assert "target" not in items["/wiki"].props
+    (categories,) = user.find(marker="nav-wiki-categories").elements
+    assert not categories.value
     assert "Logged in as Menuholder" in _drawer_text(user)
     assert _logout_text(user) == nav.logout_label("Menuholder")
 

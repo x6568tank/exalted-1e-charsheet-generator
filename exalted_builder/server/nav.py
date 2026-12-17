@@ -84,17 +84,18 @@ def groups(username: Optional[str], *, live: bool = False) -> list[list[Link]]:
         places.append(Link("/signup", "person_add", "Sign up", "signup"))
 
     reference = [Link(WIKI_PATH, "menu_book", "Wiki", "wiki", new_tab=live)]
-    reference.extend(Link(f"{WIKI_PATH}/{slug}", SECTION_ICONS[slug], title, sub=True,
+    reference.extend(Link(f"{WIKI_PATH}/{slug}", SECTION_ICONS[slug], title, "wiki-category", sub=True,
                           new_tab=live)
                      for slug, title in wiki_view.SECTIONS)
     reference.append(Link(ABOUT_PATH, "info", "About", "about", new_tab=live))
 
-    result = [places, reference]
+    result = [places]
     if username:
         result.append([Link("", "account_circle", f"Logged in as {username}", "account"),
                        Link(ACCOUNT_PATH, "manage_accounts", "Account settings",
                             "account-settings"),
                        Link("/logout", "logout", "Log out", "logout")])
+    result.append(reference)
     build = build_info.label()
     if build:
         result.append([Link("", "tag", build, BUILD_KEY)])

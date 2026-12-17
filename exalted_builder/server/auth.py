@@ -274,13 +274,8 @@ def wait_text(seconds: float) -> str:
     return f"Too many failed attempts. Try again in {math.ceil(seconds / 60)} minutes."
 
 
-def form_frame(current: str, username: str | None = None, *, cards: int = 1,
-               grid: bool = False) -> ui.element | list[ui.element]:
-    """Draw the header bar and the footer of the public pages, and `cards` form
-    cards between them. Return the card, or the list of the cards if `cards` is
-    more than 1. `current` marks the button of the page in the header bar.
-    `username` gives the menu of that login. `grid` puts the cards in columns that
-    fill the width; without it, the cards are one narrow column."""
+def form_frame(current: str, username: str | None = None, *, sections: tuple[tuple[str, int], ...] = ()):
+    site.apply_display()
     ui.colors(primary=site.site_palette().accent)
     # The public pages have no padding around the header bar. NiceGUI pads its content.
     ui.add_head_html(f"<style>{site.style_sheet()}"
@@ -288,10 +283,33 @@ def form_frame(current: str, username: str | None = None, *, cards: int = 1,
     ui.add_body_html(site.MENU_SCRIPT)
     ui.html(site.header_bar(current, username), sanitize=False)
     with ui.element("main").classes("page w-full"):
-        with ui.element("div").classes("account-grid" if grid else "w-full"):
-            made = [ui.element("section").classes("card auth") for _ in range(cards)]
+        if current == "account":
+            ui.html('<p class="crumbs"><a href="/home">Home</a> › Account</p>', sanitize=False)
+        made = []
+        for title, count in sections or (("", 1),):
+            if title:
+                ui.label(title).props("role=heading aria-level=2").classes("account-title")
+            with ui.element("div").classes("account-grid" if title else "w-full"):
+                made.extend(ui.element("section").classes("card auth") for _ in range(count))
     ui.html(site.FOOTER, sanitize=False)
-    return made[0] if cards == 1 else made
+    return made if sections else made[0]
+
+
+def password_feedback(field: ui.input) -> None:
+    hint = ui.label().props("role=status").classes("text-xs q-mt-xs").mark("password-strength")
+
+    def update() -> None:
+        value = field.value or ""
+        if not value:
+            hint.text = ""
+        elif len(value) < db.MIN_PASSWORD_LENGTH:
+            hint.text = "Too short"
+        elif len(value) < 12 or len(set(value)) < 6 or "password" in value.casefold():
+            hint.text = "Weak · Try several unrelated words."
+        else:
+            hint.text = "Good length · Use a unique password."
+
+    field.on_value_change(update)
 
 
 def form_heading(title: str, lead: str) -> None:
@@ -378,7 +396,8 @@ def register_auth_pages(db_path: Path, throttle: LoginThrottle | None = None) ->
                                 password_toggle_button=True).props(
                 "autocomplete=new-password").classes("w-full q-mt-sm").mark("signup-password")
             password.props["hint"] = f"At least {db.MIN_PASSWORD_LENGTH} characters."
-            confirm = ui.input("Confirm password", password=True).props("autocomplete=new-password").classes(
+            password_feedback(password)
+            confirm = ui.input("Confirm password", password=True, password_toggle_button=True).props("autocomplete=new-password").classes(
                 "w-full q-mt-sm").mark("signup-confirm")
             error = ui.label().props("role=alert").classes("text-negative q-mt-xs")
 

@@ -75,7 +75,7 @@ async def _log_in(user: User, username: str, password: str = state.PASSWORD,
 # to make it pass without a ruling.
 PUBLIC_ROUTES = frozenset({
     "/", "/about", "/login", "/signup", "/logout", "/robots.txt", "/sitemap.xml", "/theme",
-    "/wiki", "/wiki/charms", "/wiki/charms/{entry_id}",
+    "/wiki", "/wiki/titles.json", "/wiki/charms", "/wiki/charms/{entry_id}",
     "/wiki/martial-arts", "/wiki/martial-arts/{entry_id}",
     "/wiki/spells", "/wiki/spells/{entry_id}",
     "/wiki/merits", "/wiki/merits/{entry_id}",

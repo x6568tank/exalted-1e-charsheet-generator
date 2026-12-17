@@ -1904,3 +1904,28 @@ async def test_the_storyteller_types_a_bonus_and_ticks_first_for_one_roll(
     await st.should_see(marker="init-roll")
     assert _one(st, f"init-first-char-{gear.id}").value is False
     assert not _one(st, f"init-bonus-{heretic}").value
+
+
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_campaign_activity_is_per_account(create_user) -> None:
+    st, st_id, table, players = await _campaign(create_user, "First")
+    (player, player_id, _), = players
+    log = table_log.TableLog(_tables())
+    log.post(st_id, table.id, "Hello")
+    await player.open("/home")
+    await player.should_see(marker=f"home-unread-{table.id}", content="1 unread")
+    await player.open(chrome.table_url(table.id))
+    _one(player, "table-tabs").set_value("notes")
+    await player.open(chrome.table_url(table.id))
+    assert _one(player, "table-tabs").value == "notes"
+    await st.open(chrome.table_url(table.id))
+    assert _one(st, "table-tabs").value == "log"
+    _one(player, "table-tabs").set_value("log")
+    layout = player.client.layout
+    with player.client:
+        for key, listener in layout._event_listeners.items():
+            if listener.type == "logVisibility":
+                layout._handle_event({"id": layout.id, "listener_id": key, "args": True})
+    await player.open("/home")
+    await player.should_see(marker="home-recent")
+    await player.should_not_see(marker=f"home-unread-{table.id}")
