@@ -5,7 +5,10 @@ shells both show. ⚠ Change the text here only.
 
 from __future__ import annotations
 
+from ...engine import advancement, validate
 from ...engine import merits as meritsmod
+from ...models.character import Character, MeritFlawPurchase
+from ...models.rules import MeritFlaw, RuleSet
 
 
 # --- Advantages-tab text, shared by the NiceGUI and Qt shells ------------------------ #
@@ -68,3 +71,28 @@ def merit_side_label(side: str) -> str:
 def fetter_budget_text(spent: int, cap: int) -> str:
     """Return the Fetter budget line: the dots spent and the cap (p.127)."""
     return f"{spent} of {cap} dots (cap = Willpower + Essence, p.127)"
+
+
+def pending_merit_price(ruleset: RuleSet, character: Character, definition: MeritFlaw,
+                        state: dict) -> tuple[int, int]:
+    """Point value and XP for the pending purchase, without changing the character."""
+    pick = MeritFlawPurchase(merit_id=definition.id, tier=state.get("tier", ""),
+                             points=state.get("points", 0), taken_as=state.get("taken_as", ""),
+                             detail=state.get("detail", ""))
+    points = validate.merit_points(definition, pick, character.exalt_type, character.caste)
+    side = pick.taken_as if definition.kind == "either" else definition.kind
+    if character.chargen_locked:
+        price = advancement.flaw_gain_xp if side == "flaw" else advancement.merit_change_xp
+        xp = price(ruleset, character, definition, pick.tier,
+                   taken_as=pick.taken_as, points=pick.points)
+    else:
+        xp = points * ruleset.xp_costs_for(character.exalt_type).new_merit_bp_multiplier
+    return points, xp
+
+
+def held_merit_name(ruleset: RuleSet, purchase: MeritFlawPurchase) -> str:
+    if purchase.custom_name:
+        return purchase.custom_name
+    definition = ruleset.merits_flaws.get(purchase.merit_id)
+    name = definition.name if definition else purchase.merit_id
+    return f"{name} ({purchase.tier})" if purchase.tier else name

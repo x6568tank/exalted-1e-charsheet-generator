@@ -61,8 +61,8 @@ from exalted_builder.qt.layout import clear_layout
 from exalted_builder.ui import theme
 from exalted_builder.ui import view as viewmod
 from exalted_builder.ui.view import (
+    GRAPH_GROUPS,
     _cost_str,
-    _style_label,
     augmentation_category,
     build_augmentation_view,
     build_charm_detail,
@@ -70,10 +70,15 @@ from exalted_builder.ui.view import (
     build_package_menu,
     build_sheet_view,
     build_thaum_picker,
+    category_label,
     package_menu_kind,
+    spell_circles,
+    splats_for,
 )
 
-from .charm_catalogue import _cached, spell_circles, spells_in_circle, splats_for, trees_for
+from exalted_builder.ui.view.charm_catalogue import _cached
+
+from .charm_catalogue import spells_in_circle, trees_for
 from .charm_layout import _tree_positions as _tree_positions
 from .charm_packages import build_package_dialog
 from .charm_tree import CharmTreeView, NodeItem
@@ -887,6 +892,12 @@ class CharmsPage(QWidget):
         change. `build_charm_graph` reads what the character holds. Then refresh the budget
         readout, and find the selected Thaumaturgy entry again, thus its owned state sets
         the button."""
+        enlightened = validate.db_enlightenment_met(self._char())
+        if enlightened != self._enlightened and "styles" in self._tree_views:
+            self._enlightened = enlightened
+            styles = self._tree_views["styles"]
+            self._fill_categories(styles, "styles", keep_selection=True)
+            self._sync_style_panel(styles)
         view = self.tabs.currentWidget().findChild(CharmTreeView)
         if view is not None and view.category_combo is not None:
             view.reload_tree()
@@ -1157,19 +1168,21 @@ class CharmsPage(QWidget):
         view.reload_tree()
         self._sync_style_panel(view)
 
-    def _fill_categories(self, view, group, cache=None):
+    def _fill_categories(self, view, group, cache=None, *, keep_selection=False):
         """Fill the category dropdown of a tab for the splat that its Splat dropdown names.
         ⚠ Keep the signals blocked through this method. The caller decides when the tree
         renders, and a `clear()` on a combo box sends `currentIndexChanged` with -1."""
         char = self._char()
         splat = view.splat_combo.currentData() or char.exalt_type
         combo = view.category_combo
+        previous = combo.currentData()
         combo.blockSignals(True)
         combo.clear()
         for key, count in trees_for(self._ruleset, char, splat, group, cache):
-            label = (_style_label(key, self._ruleset).removesuffix(" Style")
-                     if key.startswith("martial_arts:") else key.replace("_", " ").title())
+            label = category_label(self._ruleset, key)
             combo.addItem(f"{label} ({count})", key)
+        if keep_selection and (index := combo.findData(previous)) >= 0:
+            combo.setCurrentIndex(index)
         combo.blockSignals(False)
 
     def _splat_changed(self, view) -> None:
@@ -2288,8 +2301,8 @@ class CharmsPage(QWidget):
             # ⚠ Build this memo HERE, and do not store it on the page. It is valid for this
             # one rebuild only, against this character and this catalogue.
             cache: dict = {}
-            for group, label in (("abilities", "Charms"), ("styles", "Martial Arts"),
-                                 ("arcanoi", "Arcanoi")):
+            self._enlightened = validate.db_enlightenment_met(char)
+            for group, label in GRAPH_GROUPS.items():
                 if trees_for(self._ruleset, char, char.exalt_type, group, cache):
                     self.tabs.addTab(self._tree_page(group, cache), label)
             if _cached(cache, "augmentation_category",

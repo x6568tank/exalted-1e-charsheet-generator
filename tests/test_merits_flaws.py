@@ -755,11 +755,13 @@ def test_no_experience_for_flaws_past_the_cap(rs):
     the excess." Measured against the Flaws already held."""
     at_cap = _locked(MP(merit_id=OATH, tier="legendary", arena="x"),
                      MP(merit_id="thaum.sheltered-upbringing"), xp=0)     # 11 points
+    assert view.pending_merit_price(rs, at_cap, rs.merits_flaws["thaum.dark-magics"], {}) == (3, 0)
     assert advancement.gain_flaw(rs, at_cap, "thaum.dark-magics").cost == 0
 
     # a Flaw that straddles the cap pays for its legal part only: 8 held, room 2,
     # a 3-point Flaw -> two thirds of its 6 XP
     straddling = _locked(MP(merit_id=OATH, tier="legendary", arena="x"), xp=0)
+    assert view.pending_merit_price(rs, straddling, rs.merits_flaws["thaum.dark-magics"], {}) == (3, 4)
     assert advancement.gain_flaw(rs, straddling, "thaum.dark-magics").cost == -4
 
 

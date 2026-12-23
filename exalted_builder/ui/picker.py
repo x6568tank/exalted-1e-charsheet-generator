@@ -124,79 +124,30 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         return cost <= advancement.xp_available(character)
 
     def _pretty(cat: str) -> str:
-        if ":" in cat:                          # 'martial_arts:snake' -> 'Martial Arts: Snake'
-            base, style = cat.split(":", 1)
-            # ⚠ Use `view._style_label`, the ONE label generator: the AUTHORED name
-            # wins over the slug ("Mantis Style", Caste Book: Eclipse p.73). Then
-            # remove the " Style" suffix for the dropdown.
-            name = viewmod._style_label(cat, ruleset).removesuffix(" Style")
-            return f"{base.replace('_', ' ').title()}: {name}"
-        return cat.replace("_", " ").title()
-
-    # A toggle splits the picker into pages: the ability Charm trees, the
-    # martial-arts trees (each `martial_arts:*` category, enlightenment included),
-    # and the spell list. The ghost Arcanoi have their own page (human's ruling).
-    #
-    # ⚠ An Arcanos is identified by `min_virtue`, never by a list of categories.
-    #
-    # ⚠ Except the spirit Charms (exalt_type "Spirit"): they are Virtue-keyed too but
-    # are not Arcanoi. The exalt_type exclusion keeps them off the Arcanoi page.
-    _arcanoi_categories = {c.category for c in ruleset.charms.values()
-                           if c.min_virtue and c.exalt_type != "Spirit"}
+        return viewmod.category_label(ruleset, cat, include_group=True)
 
     def _group_of(cat: str) -> str:
-        if cat.startswith("martial_arts:"):
-            return "styles"
-        # Resolve the raw category before a `:virtue` split, as for `martial_arts:`.
-        # ⚠ A guard: `view.virtue_split` does not split ghost paths. `spirit_templates:*`
-        # falls through to the Charms page.
-        if cat.split(":", 1)[0] in _arcanoi_categories:
-            return "arcanoi"
-        return "abilities"
+        return viewmod.group_of(cat, ruleset, initial_cache)
 
     def _visible_category_options(group: str | None = None) -> dict[str, str]:
-        """Return the category options of the selected splat page and group, minus the
-        categories a rule hides now: the Dragon-Path gate (DB p241). That gate belongs
-        to the character's own splat: it does not apply on a foreign splat page."""
-        want = state["group"] if group is None else group
-        # A category whose Charms span several Virtues (the spirit Charms) is split
-        # into one entry per Virtue so each gets its own tree -- see view.virtue_split.
-        cats = sorted(
-            sub for cat in {c.category for c in ruleset.charms.values()
-                            if viewmod.charm_on_splat_page(ruleset, character, c, state["splat"])
-                            and validate.category_available(ruleset, character, c.category)
-                            and _group_of(c.category) == want}
-            for sub in (viewmod.virtue_split(ruleset, cat) or [cat]))
-        return {c: _pretty(c) for c in cats}
+        keys = viewmod.categories_for(ruleset, character, state["splat"], group or state["group"])
+        return {key: _pretty(key) for key in keys}
 
-    # ---- Splat page (Eclipse generalist rule, core p.127) ------------------- #
     def _foreign_open() -> bool:
         return validate.foreign_charms_open(ruleset, character)
 
     def _splat_options() -> dict[str, str]:
-        """The Splat dropdown's options: the character's own Exalt type always, plus —
-        while the caste privilege is open — every other Exalt type with Charms to
-        show. One entry means the dropdown is pointless and it stays hidden."""
-        opts = {character.exalt_type: character.exalt_type}
-        if _foreign_open():
-            others = {c.exalt_type for c in ruleset.charms.values()
-                      if c.exalt_type and c.exalt_type != character.exalt_type}
-            opts.update({s: s for s in sorted(others)})
-        return opts
+        splats = viewmod.splats_for(ruleset, character, state["group"])
+        return {name: name for name in splats}
 
     # The caste privilege is a property of the caste, so whether the Splat control
     # exists at all is fixed for this render; whether it OFFERS anything depends on
     # the Storyteller-permission flag, which is live pre-lock.
     _foreign_caste = validate.foreign_charms_caste(ruleset, character) is not None
 
-    # The spirit Charms live under ONE data category but span all four Virtues; the
-    # picker presents them as four trees (one per Virtue, see view.virtue_split), so
-    # the category list is expanded the same way -- otherwise _start would land on the
-    # un-split 'spirit_templates', which is not an option the dropdown offers.
-    _all_categories = sorted(
-        sub for cat in {c.category for c in ruleset.charms.values()
-                        if validate.charm_matches_splat(character, c, ruleset)}
-        for sub in (viewmod.virtue_split(ruleset, cat) or [cat]))
+    initial_cache: dict = {}
+    _all_categories = viewmod.categories_for(
+        ruleset, character, character.exalt_type, cache=initial_cache)
     _start = ("melee" if "melee" in _all_categories
               else (_all_categories[0] if _all_categories else ""))
     state = {"category": _start, "group": _group_of(_start) if _start else "abilities",
@@ -206,38 +157,16 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
              # keyed "art_id:aspect" (see set_thaum_narrow).
              "thaum_tab": "arts", "orientation": Orientation.REALM.value,
              "thaum_narrow": {}}
-    _has_abilities = any(_group_of(c) == "abilities" for c in _all_categories)
-    _has_styles = any(_group_of(c) == "styles" for c in _all_categories)
-    _has_arcanoi = any(_group_of(c) == "arcanoi" for c in _all_categories)
-    # Which circles this character could ever reach is fixed by their splat's Occult
-    # tree, so the Spells page — and its Circle dropdown — either exists for them or
-    # never does. Ordered globally (sorcery Terrestrial→Solar, then necromancy
-    # Shadowlands→Void); an Abyssal reaches both tracks, a plain Solar only sorcery.
-    _spell_circles = [ce for ce in viewmod.CIRCLE_DISPLAY_ORDER
-                      if ce.value in {r.circle for r in viewmod.build_spell_picker(ruleset, character)}]
+    _spell_circles = viewmod.spell_circles(ruleset, character)
     _has_spells = bool(_spell_circles)
     _exalt_def = ruleset.exalt_for(character.exalt_type)
     _has_forms = bool(_exalt_def and _exalt_def.form_library)
-    # ⚠ Each page exists only when this character has categories IN THAT GROUP. Asking
-    # `_all_categories` instead is true for a splat with Charms of ANY kind, which gives
-    # a ghost an Abilities page listing nothing — and an empty Charm-tree page is not
-    # merely blank: its Category dropdown raises outright when its options are empty,
-    # taking the whole picker down with it (adding-a-splat.md trap #3).
-    GROUPS: dict[str, str] = {}
-    if _has_abilities:
-        # Labelled "Charms" (human's ruling): the page holds the main Charm trees of
-        # the splat, which can be Attribute-keyed (Lunar).
-        #
-        # The GROUP KEY stays "abilities": `_group_of`, `_GRAPH_GROUPS` and the page
-        # state use it.
-        GROUPS["abilities"] = "Charms"
-    if _has_styles:
-        GROUPS["styles"] = "Martial Arts"
-    if _has_arcanoi:
-        GROUPS["arcanoi"] = "Arcanoi"
+    available_groups = {_group_of(cat) for cat in _all_categories}
+    GROUPS = {key: title for key, title in viewmod.GRAPH_GROUPS.items()
+              if key in available_groups}
     if _has_spells:
         GROUPS["spells"] = "Spells"
-        state["circle"] = _spell_circles[0].value
+        state["circle"] = _spell_circles[0]
     if _has_forms:
         GROUPS["forms"] = "Form Library"
     # Thaumaturgy is on each splat (p.114). The dead hold it and cannot use it. The
@@ -269,14 +198,12 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
     # Every group that renders the Charm-tree canvas and owns the category dropdown.
     # ⚠ Named ONCE. Hardcoding the set at its four use sites means a new page added to
     # three of them renders as a blank tab at the fourth.
-    _GRAPH_GROUPS = ("abilities", "styles", "arcanoi")
-
     def _is_graph_page() -> bool:
         """The Charm-tree groups (Abilities / Martial Arts / Arcanoi) own the category
         dropdown; the Spells and Form Library groups render a plain panel in its place.
         The Augmentation category is still an Abilities page (so it keeps the dropdown)
         but swaps the CANVAS for pop-up cards — see _is_augment_page."""
-        return state["group"] in _GRAPH_GROUPS
+        return state["group"] in viewmod.GRAPH_GROUPS
 
     # `state["group"]` defaulted to "abilities" before GROUPS was known. If this splat
     # has no Charm-tree page, land on whatever its first real page is (Thaumaturgy for
@@ -1043,23 +970,10 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         spells_panel.refresh()
 
     def set_splat(value: str) -> None:
-        """Switch the Charm pages to another Exalt type's trees (p.127). Category
-        names collide across splats, so the current category is almost never valid on
-        the new page — land on the new page's first category. A splat with no
-        martial-arts trees (Lunar) would leave the Martial Arts page empty, so fall
-        back to Abilities when the current group has nothing to show."""
-        if value == state["splat"]:
+        """Switch to the first category of the selected Exalt type."""
+        if value == state["splat"] or value not in _splat_options():
             return
         state["splat"] = value
-        if _is_graph_page() and not _visible_category_options():
-            # Fall back to whichever OTHER graph page this character actually has —
-            # naming "abilities" outright strands a splat that has no Abilities page
-            # (a ghost has only Arcanoi and Martial Arts).
-            other = next((g for g in _GRAPH_GROUPS
-                          if g in GROUPS and g != state["group"]), "")
-            if other:
-                set_group(other)        # re-enters here for the categories below
-                return
         opts = _visible_category_options()
         first = next(iter(opts), "")
         sel = widgets.get("category")
@@ -1067,7 +981,7 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             sel.set_options(opts, value=first)
         if first:
             set_category(first)
-        _apply_group()                  # the Martial Arts page may have just vanished
+        _apply_group()
 
     def _apply_group() -> None:
         """Show the graph furniture (category dropdown, legend, canvas, detail card)
@@ -1088,7 +1002,7 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         # The Splat dropdown pages the Charm trees only — spells are gated by circle
         # and the Form Library is the character's own, so neither is splat-paged.
         if widgets.get("splat") is not None:
-            widgets["splat"].set_visibility(graph_page and not augment and len(_splat_options()) > 1)
+            widgets["splat"].set_visibility(graph_page and not augment and len(widgets["splat"].options) > 1)
         if widgets.get("circle") is not None:
             widgets["circle"].set_visibility(state["group"] == "spells")
         spells_panel.refresh()
@@ -1105,6 +1019,11 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         if value == state["group"]:
             return
         state["group"] = value
+        if _is_graph_page() and widgets.get("splat") is not None:
+            splats = _splat_options()
+            if state["splat"] not in splats:
+                state["splat"] = character.exalt_type
+            widgets["splat"].set_options(splats, value=state["splat"])
         toggle = widgets.get("group")
         if toggle is not None:
             toggle.set_value(value)   # re-entrant call returns early (value == state)
@@ -1129,7 +1048,7 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             return                     # only the graph pages own a category dropdown
         opts = _visible_category_options()
         if not opts:                   # every category in this group just got hidden
-            other = next((g for g in _GRAPH_GROUPS
+            other = next((g for g in viewmod.GRAPH_GROUPS
                           if g in GROUPS and g != state["group"]), "")
             if other:
                 set_group(other)
@@ -1180,7 +1099,7 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                         widgets["splat"] = ui.select(
                             _splat_options(), value=state["splat"], label="Splat",
                             on_change=lambda e: set_splat(e.value)).classes("w-40")
-                        widgets["splat"].set_visibility(len(_splat_options()) > 1)
+                        widgets["splat"].set_visibility(len(widgets["splat"].options) > 1)
                     # Seeded from the Charm-tree group even when the picker opened on
                     # another page: the dropdown is HIDDEN there but still built, and
                     # a NiceGUI select whose value is absent from its options raises
@@ -1199,7 +1118,7 @@ def build_picker(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                         on_change=lambda e: set_category(e.value)).classes("w-48")
                     if _has_spells:
                         widgets["circle"] = ui.select(
-                            {ce.value: f"{ce.value} Circle" for ce in _spell_circles},
+                            {name: f"{name} Circle" for name in _spell_circles},
                             value=state["circle"], label="Circle",
                             on_change=lambda e: set_circle(e.value)).classes("w-48")
                         widgets["circle"].set_visibility(state["group"] == "spells")

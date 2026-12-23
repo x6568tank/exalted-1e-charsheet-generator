@@ -1136,13 +1136,25 @@ CHAR_DIALOG.attributes[AttributeName.STRENGTH] = 3
 lifecycle.lock_chargen(CHAR_DIALOG, RS)
 CHAR_DIALOG.xp_earned = 100
 
+def _open_strength_dialog(char, current):
+    from exalted_builder.engine import advancement as adv
+
+    status = ui.label().mark("strength-result")
+
+    def report():
+        rating = char.attributes[AttributeName.STRENGTH]
+        status.set_text(f"Strength {rating}, spent {adv.xp_spent(char)} XP")
+
+    open_dialog = editor.build_editor(RS, char, _no_save, with_header=False)
+    open_dialog("attributes.strength", current, current - 1, report)
+
+
 @ui.page('/editor-lower-both')       # bought a dot: refund AND reduce both offered
 def page_editor_lower_both():
     from exalted_builder.engine import advancement as adv
     if adv.refundable_depth(CHAR_DIALOG, "attributes.strength") == 0:
         adv.raise_to(RS, CHAR_DIALOG, "attributes.strength", 4)
-    open_dialog = editor.build_editor(RS, CHAR_DIALOG, _no_save, with_header=False)
-    open_dialog("attributes.strength", 4, 3, lambda: None)
+    _open_strength_dialog(CHAR_DIALOG, 4)
 
 # A chargen dot with nothing bought on top: refund is impossible, a curse is not.
 CHAR_DIALOG_CURSE = Character(id="dlg2", name="Only Cursable", caste="dawn")
@@ -1151,9 +1163,7 @@ lifecycle.lock_chargen(CHAR_DIALOG_CURSE, RS)
 
 @ui.page('/editor-lower-curse-only')
 def page_editor_lower_curse_only():
-    open_dialog = editor.build_editor(RS, CHAR_DIALOG_CURSE, _no_save,
-                                      with_header=False)
-    open_dialog("attributes.strength", 3, 2, lambda: None)
+    _open_strength_dialog(CHAR_DIALOG_CURSE, 3)
 
 
 # P3: the in-play sticky column — Adjust XP, then a read-only log, then validation
@@ -2187,3 +2197,9 @@ def page_style_rules_only():
     picker.build_picker(RS, CHAR_STYLE, _no_save, with_header=False,
                         initial_group="styles",
                         initial_category="martial_arts:ebon-shadow")
+
+
+@ui.page("/eclipse-picker")
+def eclipse_picker():
+    char = Character(id="eclipse", caste="eclipse", house_rules=HouseRules(st_foreign_charms=True))
+    picker.build_picker(RS, char, _no_save)

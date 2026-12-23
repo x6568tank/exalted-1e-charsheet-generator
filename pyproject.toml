@@ -97,7 +97,10 @@ files = [
     "exalted_builder/persistence.py",
     "exalted_builder/qt/unsaved.py",
     "exalted_builder/server/session.py",
+    "exalted_builder/ui/editor_actions.py",
     "exalted_builder/ui/saving.py",
+    "exalted_builder/ui/view/advantages_text.py",
+    "exalted_builder/ui/view/charm_catalogue.py",
 ]
 follow_imports = "silent"
 check_untyped_defs = true

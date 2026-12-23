@@ -49,7 +49,7 @@ from exalted_builder.models.character import (
     AttributeName,
     VirtueName,
 )
-from exalted_builder.ui import theme
+from exalted_builder.ui import editor_actions, theme
 from exalted_builder.ui import view as viewmod
 
 from .theme import INPUT, MUTED
@@ -430,7 +430,7 @@ class TraitsPage(_EditorPage):
             spent_label.setStyleSheet("font-weight:600; color:#a8a5a0;")
 
             def _spent_updater(label=spent_label, members=members, category=category):
-                spent = sum(char.attributes[a] - min(1, self._cap_for(mf, a, b, attr_trait_cap))
+                spent = sum(char.attributes[a] - min(1, editor_actions.attribute_cap(mf, a, b, attr_trait_cap))
                             for a in members)
                 label.setText(f"{category} — {spent} spent")
 
@@ -457,7 +457,7 @@ class TraitsPage(_EditorPage):
                     ruleset, a, char.attributes[a]), accent)
                 if extra is not None:
                     row.addWidget(extra)
-                cap = self._cap_for(mf, a, b, attr_trait_cap)
+                cap = editor_actions.attribute_cap(mf, a, b, attr_trait_cap)
                 lo = min(b.attribute_min or b.attribute_base, cap)
                 t = track(lambda a=a: char.attributes[a],
                           lambda v, a=a: char.attributes.__setitem__(a, v),

@@ -3,9 +3,7 @@ trait surface.
 
 Covers the DotTrack control (chargen free setter, post-lock XP buyer), the two pages
 (Identity's structural + bio + caste info; Traits' favoured picks + dot tracks), the
-structural cascades and the scroll-hold. The post-lock downward dialog is exercised
-only through its `_buy` preconditions — a modal QDialog.exec() would block a headless
-test.
+structural cascades and the scroll-hold. The decrease tests drive the real dialog controls without entering a modal loop.
 """
 
 import pytest
@@ -15,7 +13,7 @@ import pytest
 # turn into a COLLECTION ERROR — that kills the whole run, not just these tests.
 pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed")
 
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QPushButton
 
 from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import advancement, lifecycle
@@ -178,6 +176,35 @@ def test_traits_post_lock_buy_spends_xp(qtbot, ruleset):
     page._buy("attributes.strength", 1, 2, lambda: None)
     assert char.attributes[AttributeName.STRENGTH] == 2
     assert advancement.xp_available(char) < available
+
+
+@pytest.mark.parametrize("refund", [True, False])
+def test_confirm_trait_decrease(qtbot, ruleset, monkeypatch, refund):
+    char = Character(id="char.new")
+    advancement.add_xp(char, 50)
+    lifecycle.lock_chargen(char, ruleset)
+    page = _traits(ruleset, char)
+    qtbot.addWidget(page)
+    page._buy("attributes.strength", 1, 2, lambda: None)
+    cost = advancement.xp_spent(char)
+    assert cost > 0
+
+    def confirm(dialog):
+        dialog.findChild(QLineEdit).setText("  a curse  ")
+        prefix = "Undo purchase" if refund else "Permanent loss"
+        button = next(b for b in dialog.findChildren(QPushButton) if b.text().startswith(prefix))
+        assert button.isEnabled()
+        if refund:
+            assert f"refund {cost} XP" in button.text()
+        button.click()
+        assert dialog.result() == QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", confirm)
+    page._buy("attributes.strength", 2, 1, lambda: None)
+    assert char.attributes[AttributeName.STRENGTH] == 1
+    assert advancement.xp_spent(char) == (0 if refund else cost)
+    if not refund:
+        assert char.xp_log[-1].detail == "a curse"
 
 
 def test_traits_pre_lock_buy_falls_through(qtbot, ruleset):
@@ -1098,3 +1125,13 @@ def test_the_trait_dialog_shows_the_ladder_and_bolds_the_characters_rung(ruleset
     bolded = [w.text() for w in dialog.findChildren(QLabel)
               if "font-weight:700" in w.styleSheet() and w.text().startswith("Good:")]
     assert len(bolded) == 1, "exactly the character's own rung is bolded"
+
+
+def test_switching_exalt_type_clears_the_previous_upbringing(qtbot, ruleset):
+    char = Character(id="db", exalt_type="Dragon-Blooded", caste="air", origin="lookshy",
+                     upbringing="foreign", essence_rating=2)
+    page = _identity(ruleset, char)
+    qtbot.addWidget(page)
+    page.set_exalt_type("Mortal")
+    assert not char.upbringing and not char.caste
+    assert char.essence_rating == 1

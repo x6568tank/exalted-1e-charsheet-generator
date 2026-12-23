@@ -148,6 +148,27 @@ def buy_merit(ruleset: RuleSet, character: Character, merit_id: str,
     return entry
 
 
+def flaw_gain_xp(ruleset: RuleSet, character: Character, definition, tier: str = "",
+                 *, taken_as: str = "", points: int = 0) -> int:
+    """XP awarded for a new Flaw after applying the remaining Flaw allowance."""
+    award = merit_change_xp(ruleset, character, definition, tier,
+                            taken_as=taken_as, points=points)
+    # PG p.17: no XP for Flaw points above 10, measured against the Flaws ALREADY held.
+    # A Flaw across the cap pays for its legal part only.
+    if award:
+        already = merits.flaw_points(ruleset, character)
+        room = max(0, merits.FLAW_POINT_CAP - already)
+        # Use the value of this purchase: its side, tier and agreed points.
+        value = validate.merit_points(
+            definition,
+            MeritFlawPurchase(merit_id=definition.id, tier=tier, taken_as=taken_as,
+                              points=points),
+            character.exalt_type, character.caste)
+        if value > room:
+            award = award * room // max(1, value)
+    return award
+
+
 def gain_flaw(ruleset: RuleSet, character: Character, merit_id: str,
               *, tier: str = "", detail: str = "", arena: str = "",
               taken_as: str = "", points: int = 0) -> XpEntry:
@@ -169,21 +190,7 @@ def gain_flaw(ruleset: RuleSet, character: Character, merit_id: str,
         raise AdvancementError(f"{definition.name} is a Merit; buy it instead.")
     _merit_purchase_gates(ruleset, character, definition, tier, points, taken_as)
 
-    award = merit_change_xp(ruleset, character, definition, tier,
-                            taken_as=taken_as, points=points)
-    # PG p.17: no XP for Flaw points above 10, measured against the Flaws ALREADY held.
-    # A Flaw across the cap pays for its legal part only.
-    if award:
-        already = merits.flaw_points(ruleset, character)
-        room = max(0, merits.FLAW_POINT_CAP - already)
-        # Use the value of this purchase: its side, tier and agreed points.
-        value = validate.merit_points(
-            definition,
-            MeritFlawPurchase(merit_id=merit_id, tier=tier, taken_as=taken_as,
-                              points=points),
-            character.exalt_type, character.caste)
-        if value > room:
-            award = award * room // max(1, value)
+    award = flaw_gain_xp(ruleset, character, definition, tier, taken_as=taken_as, points=points)
     entry = _commit_award(character, "merits", merit_id, -award)
     character.merits_flaws.append(
         MeritFlawPurchase(merit_id=merit_id, tier=tier, detail=detail, arena=arena,

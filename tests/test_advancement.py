@@ -531,6 +531,8 @@ async def test_the_downward_dialog_offers_both_branches_when_both_are_legal(user
     await user.should_see("Undo purchase")
     await user.should_see("Permanent loss")
     await user.should_see("reason")
+    user.find("Undo purchase").click()
+    await user.should_see(marker="strength-result", content="Strength 3, spent 0 XP")
 
 
 @pytest.mark.asyncio
@@ -542,6 +544,8 @@ async def test_the_downward_dialog_explains_an_unrefundable_dot(user) -> None:
     await user.open('/editor-lower-curse-only')
     await user.should_see("Permanent loss")
     await user.should_see("last-in-first-out")
+    user.find("Permanent loss — free, refunds no XP").click()
+    await user.should_see(marker="strength-result", content="Strength 2, spent 0 XP")
 
 
 # ---- detail-carrying dot tracks: Crafts and Colleges (P2) ------------------ #

@@ -57,7 +57,9 @@ from .advantages_text import ( # noqa: F401 — re-exported for callers
     fetter_budget_text,
     flaw_excess_note,
     flaw_room_note,
+    held_merit_name,
     merit_method_note,
+    pending_merit_price,
     merit_side_label,
     xp_debt_note,
 )
@@ -90,6 +92,14 @@ from .batch_roll import (      # noqa: F401 — re-exported for callers
     set_batch_count,
     set_batch_included,
     set_batch_times,
+)
+from .charm_catalogue import (  # noqa: F401 — re-exported for callers
+    GRAPH_GROUPS,
+    categories_for,
+    category_label,
+    group_of,
+    spell_circles,
+    splats_for,
 )
 from .charm_trees import (     # noqa: F401 — re-exported for callers
     SpellDetail,

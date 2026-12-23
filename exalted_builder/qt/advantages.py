@@ -767,7 +767,7 @@ class AdvantagesPage(QWidget):
             item.setText(1, _DOTS_FILLED(row.rating))
             item.setText(2, row.note)
         elif list_name == "merits_flaws":
-            item.setText(0, self._held_name(row).replace("  (custom)", ""))
+            item.setText(0, viewmod.held_merit_name(self._ruleset, row))
             item.setText(3, row.detail or row.arena)
         else:
             item.setText(0, row.name or "—")
@@ -1315,13 +1315,6 @@ class AdvantagesPage(QWidget):
     # ------------------------------------------------------------------ #
     # Merits & Flaws — in play
     # ------------------------------------------------------------------ #
-
-    def _held_name(self, mp) -> str:
-        if mp.custom_name:
-            return mp.custom_name + "  (custom)"
-        name = (self._ruleset.merits_flaws[mp.merit_id].name
-                if mp.merit_id in self._ruleset.merits_flaws else mp.merit_id)
-        return name + (f" ({mp.tier})" if mp.tier else "")
 
     def _open_gain_catalogue(self, available) -> None:
         self._build_gain_dialog(available).exec()

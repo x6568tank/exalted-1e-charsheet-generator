@@ -76,6 +76,7 @@ from .magic import (           # noqa: F401 — re-exported for callers
 from .merit_purchases import ( # noqa: F401 — re-exported for callers
     buy_merit,
     drop_merit,
+    flaw_gain_xp,
     gain_flaw,
     gain_merit_or_flaw,
     merit_change_xp,

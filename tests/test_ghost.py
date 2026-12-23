@@ -1093,22 +1093,19 @@ def test_the_bar_is_splat_scoped_and_leaves_everyone_else_alone(rs) -> None:
 # UI decisions that must ask the engine
 # --------------------------------------------------------------------------- #
 
-def test_the_arcanoi_page_is_a_charm_tree_page(rs) -> None:
-    """FOUND IN THE BROWSER: the Arcanoi tab rendered nothing at all.
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file("tests/_ui_main.py")
+async def test_the_arcanoi_page_is_a_charm_tree_page(user) -> None:
+    from nicegui.elements.toggle import Toggle
 
-    `_is_graph_page()` hardcoded ("abilities", "styles"), so the new group was treated
-    as a plain-panel page like Spells — no canvas, no category dropdown, blank tab. The
-    group list was hardcoded in FOUR places and adding Arcanoi to three of them left
-    the fourth silently wrong, which is why it is now named once.
-    """
-    import inspect
-
-    from exalted_builder.ui import picker as pickermod
-
-    src = inspect.getsource(pickermod.build_picker)
-    assert '_GRAPH_GROUPS = ("abilities", "styles", "arcanoi")' in src
-    # …and nothing still decides it by hand.
-    assert src.count('("abilities", "styles")') == 0
+    await user.open("/ghost-picker")
+    elements = user.client.elements.values()
+    toggle = next(t for t in elements if isinstance(t, Toggle) and "arcanoi" in t.options)
+    graph = next(e for e in elements if e.props.get("id") == "charm-graph")
+    toggle.set_value("thaum")
+    assert not graph.visible
+    toggle.set_value("arcanoi")
+    assert graph.visible
 
 
 @pytest.mark.asyncio
@@ -1208,17 +1205,16 @@ async def test_a_ghost_gets_no_abilities_page(user) -> None:
 
 
 def test_every_picker_page_is_gated_on_its_own_group(rs) -> None:
-    """The engine-side invariant behind it, so the next group added cannot repeat the
-    mistake: a page is offered iff this character has a category in THAT group."""
-    import inspect
+    from exalted_builder.ui.view import charm_catalogue as catalogue
 
-    from exalted_builder.ui import picker as pickermod
-
-    src = inspect.getsource(pickermod.build_picker)
-    # The three Charm-tree pages each ask their own predicate.
-    for flag in ("_has_abilities", "_has_styles", "_has_arcanoi"):
-        assert f"if {flag}:" in src, flag
-    assert "if _all_categories:" not in src
+    for char, expected in [(_ghost(), {"arcanoi", "styles"}),
+                           (Character(id="solar", caste="dawn"), {"abilities", "styles"})]:
+        keys = catalogue.categories_for(rs, char, char.exalt_type)
+        groups = {catalogue.group_of(key, rs) for key in keys}
+        assert groups == expected
+        for group in catalogue.GRAPH_GROUPS:
+            offered = catalogue.categories_for(rs, char, char.exalt_type, group)
+            assert offered == [key for key in keys if catalogue.group_of(key, rs) == group]
 
 
 def test_the_charm_whose_field_name_lost_its_space(rs) -> None:

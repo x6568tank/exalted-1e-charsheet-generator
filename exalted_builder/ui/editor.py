@@ -40,11 +40,11 @@ from ..models.character import (
     CraftRating,
     GearEntry,
     Specialty,
-    VirtueFlaw,
     Weapon,
 )
 from ..models.rules import AbilityName, AttributeName, RuleSet, VirtueName
-from . import theme
+from . import editor_actions, theme
+from .editor_actions import BODY_REBUILD_TARGETS
 from . import view as viewmod
 from .saving import SaveFn, save_to_path
 from .trait_widgets import DescribedSelect as DescribedSelect
@@ -65,14 +65,6 @@ from .view import _origin_options, upbringing_options
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DATA_DIR = _REPO_ROOT / "exalted_builder" / "data"
 _EXAMPLE = _REPO_ROOT / "examples" / "ashes-of-dawn.character.json"
-
-
-# XP-log targets whose change moves the ceilings of OTHER rows: a purchase rebuilds the
-# whole editor body. ⚠ A target missing here leaves stale pips on the dependent rows.
-#
-# Essence is the only member: above 5 it is the ceiling of each Ability and Attribute
-# (engine.elder).
-BODY_REBUILD_TARGETS = {"essence"}
 
 
 def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
@@ -398,24 +390,16 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         Refund is capped by `refundable_depth` (LIFO across the WHOLE log). The dialog
         says so for a raise under a later purchase.
         """
-        dots_down = current - wanted
-        depth = advancement.refundable_depth(character, target, detail)
-        can_refund = depth >= dots_down
-        # A curse reaches chargen dots, so its only limit is the trait's own floor —
-        # asked of the engine by trying it on a throwaway copy rather than restated.
-        try:
-            advancement.lower_to(character.model_copy(deep=True), target, wanted,
-                                 "probe", detail)
-            can_reduce = True
-        except advancement.AdvancementError:
-            can_reduce = False
+        change = editor_actions.TraitDecrease(character, target, current, wanted, detail)
+        can_refund = change.can_refund
+        can_reduce = change.can_reduce()
         if not can_refund and not can_reduce:
             ui.notify("Nothing to take back here — no recent purchase of this trait, "
                       "and it is already at its minimum.", type="info")
             return
 
-        refund_xp = sum(e.cost for e in character.xp_log[len(character.xp_log) - dots_down:]) \
-            if can_refund else 0
+        dots_down = change.dots
+        refund_xp = change.refund_xp
         noun = "dot" if dots_down == 1 else "dots"
         with ui.dialog() as dialog, ui.card().classes(f"w-[28rem] p-4 gap-2 {pal.card_solid}"):
             ui.label(f"Lower by {dots_down} {noun}").classes("text-base font-bold")
@@ -437,13 +421,12 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 btn = ui.button(f"Undo purchase — refund {refund_xp} XP",
                                 icon="undo",
-                                on_click=lambda: _do(lambda: advancement.refund_to(
-                                    ruleset, character, target, wanted, detail))
+                                on_click=lambda: _do(lambda: change.refund(ruleset))
                                 ).props(f"dense color={pal.button}").classes("flex-1")
                 if not can_refund:
                     btn.props("disable")
             if not can_refund:
-                ui.label(f"Only {depth} recent purchase(s) of this trait can be refunded — "
+                ui.label(f"Only {change.depth} recent purchase(s) of this trait can be refunded — "
                          f"undo is last-in-first-out, so anything bought since must go "
                          f"first.").classes("text-xs italic text-gray-500")
 
@@ -453,8 +436,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 red = ui.button("Permanent loss — free, refunds no XP",
                                 icon="trending_down",
-                                on_click=lambda: _do(lambda: advancement.lower_to(
-                                    character, target, wanted, reason.value.strip(), detail))
+                                on_click=lambda: _do(lambda: change.reduce(reason.value))
                                 ).props("dense outline").classes("flex-1")
                 if not can_reduce:
                     red.props("disable")
@@ -505,13 +487,7 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         abil_trait_cap = elder.trait_ceiling(character, ruleset, domain="ability")
 
         def _attr_cap(a) -> int:
-            # A Merit/Flaw ceiling on this Attribute REPLACES the trait ceiling
-            # (Legendary raises, Disfigured lowers). ⚠ Do not take the max: a
-            # Disfigured Appearance must offer 0. The origin cap (CH6 p.230) then
-            # applies on top.
-            cap = mf_effects.attribute_caps.get(a.value, attr_trait_cap)
-            origin_cap = b.attribute_caps.get(a.value)
-            return min(cap, origin_cap) if origin_cap else cap
+            return editor_actions.attribute_cap(mf_effects, a, b, attr_trait_cap)
 
         virtue_cap = (mf_effects.virtue_cap if mf_effects.virtue_cap is not None
                       else merits.DOT_MAX)
@@ -1038,100 +1014,28 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                 ui.label(f"{e.name} · Elemental Powers").classes("text-xs")
 
     # ---- structural mutators (refresh body + readout) --------------------- #
+    def _identity_changed(warning: str) -> None:
+        if warning:
+            ui.notify(warning, type="warning")
+        body.refresh()
+        changed()
+
     def set_exalt_type(value: str) -> None:
         nonlocal pal
-        character.exalt_type = value
-        pal = theme.palette(value)          # re-theme the editor body for the new splat
-        # keep the caste coherent with the new splat: if the current caste doesn't
-        # belong to it, switch to that splat's first caste (if the splat has any).
-        valid = [cd.id for cd in ruleset.castes.values() if cd.exalt_type == value]
-        if character.caste not in valid:
-            # Clearing (not keeping) is what a CASTELESS splat needs: switching a Dawn
-            # Solar to Mortal must not leave "dawn" behind, or the mortal silently
-            # keeps a Solar caste's Abilities discounted.
-            character.caste = valid[0] if valid else ""
-        # keep the origin coherent: default to the splat's first origin, or clear it
-        # for splats that have no intra-splat origin variants. For the God-Blooded this
-        # is HERITAGE-aware (`_origin_options` reads `heritage_traits.origin_options`):
-        # switching to a Fae-Blooded must default to Noble, not the Solar parent that
-        # `_SPLAT_ORIGINS` would hand a Ghost-Blooded.
-        origins = _origin_options(ruleset, character)
-        character.origin = next(iter(origins)) if origins else ""
-        # ...and pull Essence into the new splat's legal chargen range. A Solar sits at
-        # 2, a mortal is pinned at 1 and an Illuminated Solar starts at 3, so without
-        # this the sheet carries an essence-below-start / above-cap error from the
-        # instant the splat is switched, for a value the player never chose.
-        nb = ruleset.budgets_for(value, character.origin, character.upbringing)
-        if character.essence_rating < nb.essence_start:
-            character.essence_rating = nb.essence_start
-        elif nb.essence_start_cap and character.essence_rating > nb.essence_start_cap:
-            character.essence_rating = nb.essence_start
-        # ...and drop any training camp/Calling, which belong to the OLD origin. Without
-        # this, switching away from an Illuminated Solar leaves a stale camp id behind
-        # and validation reports camp-not-supported.
-        _reset_camp_for_origin()
-        # ...and any Elemental Powers bought under the old splat (they are Elemental-
-        # heritage-only). Without this, switching away leaves them stranded: the picker
-        # tab vanishes, the BP breakdown keeps charging, validation errors with no UI
-        # path to remove them.
-        _drop_orphaned_elemental_powers()
-        body.refresh(); changed()
-        if on_theme_change is not None:     # let the embedding app re-theme its chrome
+        pal = theme.palette(value)
+        _identity_changed(editor_actions.set_exalt_type(ruleset, character, value))
+        if on_theme_change is not None:
             on_theme_change()
 
     def set_caste(value: str) -> None:
-        character.caste = value
-        # The heritage gives the origin options (`heritage_traits.origin_options`).
-        # ⚠ Re-seed the origin as set_exalt_type does: a stale value not in the new
-        # options makes ui.select raise. If the origin changes, also clear the
-        # upbringing and re-seed camp/Calling, as set_origin does.
-        origins = _origin_options(ruleset, character)
-        if character.origin not in origins:
-            character.origin = next(iter(origins)) if origins else ""
-            character.upbringing = ""
-            _reset_camp_for_origin()
-        # A heritage switch can orphan Elemental Powers (see _drop_orphaned_elemental_powers
-        # in set_exalt_type) — drop them whenever they stop being available.
-        _drop_orphaned_elemental_powers()
-        body.refresh(); changed()
+        _identity_changed(editor_actions.set_caste(ruleset, character, value))
 
     def set_origin(value: str) -> None:
-        character.origin = value
-        # Upbringing is scoped to the origin, so a stale one would silently resolve
-        # against the wrong row (or, worse, a coincidentally-named one on the new
-        # origin). Clear it back to the origin's default whenever the origin changes.
-        character.upbringing = ""
-        # Camps/Callings belong to an origin. Switching origin invalidates them, and a
-        # stale camp id would trip camp-wrong-origin; default to the first camp offered
-        # (and its first Calling) so the character stays legal by construction.
-        _reset_camp_for_origin()
-        # Elemental Powers are the Elemental heritage's alone — leaving it strands them
-        # (see set_exalt_type). Clear them with the origin, since only "Elemental" offers
-        # the catalogue.
-        _drop_orphaned_elemental_powers()
-        body.refresh(); changed()
+        _identity_changed(editor_actions.set_origin(ruleset, character, value))
 
     def set_upbringing(value: str) -> None:
         character.upbringing = value
         body.refresh(); changed()
-
-    def _reset_camp_for_origin() -> None:
-        """Re-seed camp/Calling/grants for the current origin. The rule lives in the
-        engine (validate.default_camp_and_calling) — this just applies it."""
-        camp, calling, granted = validate.default_camp_and_calling(ruleset, character)
-        character.camp, character.calling = camp, calling
-        character.granted_charms = granted
-
-    def _drop_orphaned_elemental_powers() -> None:
-        """Drop the Elemental Powers that a heritage switch no longer permits (PG
-        p.68). validate.legal_elemental_powers decides. Notify the player: before the
-        lock their BP returns to the pool (decision 0003)."""
-        legal = validate.legal_elemental_powers(ruleset, character)
-        if character.elemental_powers != legal:
-            n = len(character.elemental_powers)
-            character.elemental_powers = legal
-            ui.notify(f"Cleared {n} Elemental Power{'s' if n != 1 else ''} — they belong "
-                      "to the Elemental heritage (PG p.68).", type="warning")
 
     def set_camp(value: str, refresh: bool = True) -> None:
         camp_actions.set_camp(ruleset, character, value)
@@ -1252,29 +1156,17 @@ def build_editor(ruleset: RuleSet, character: Character, save_fn: SaveFn,
         body.refresh(); changed()
 
     def set_virtue_flaw_virtue(virtue: VirtueName) -> None:
-        desc = character.virtue_flaw.description if character.virtue_flaw else ""
-        character.virtue_flaw = VirtueFlaw(virtue=virtue, description=desc)
-        # `body.refresh()`, not just `changed()`: the sample-Flaw dropdown beside this
-        # select is built from the flawed Virtue, and `changed()` only redraws the
-        # sticky side column. ⚠ Without the rebuild the options keep offering the OLD
-        # Virtue's Flaws and correct themselves only once the player picks one — the
-        # list is wrong exactly while it is being read.
-        body.refresh(); changed()
+        editor_actions.set_flawed_virtue(character, virtue)
+        body.refresh()
+        changed()
 
     def set_virtue_flaw_sample(flaw_id: str) -> None:
-        """Copy the printed text of a sample Flaw into the free-text description. A
-        copy, not a reference (decision 0007): the player edits it."""
-        flaw = ruleset.virtue_flaw_catalog.get(flaw_id or "")
-        if flaw is None:
-            return
-        set_virtue_flaw_desc(flaw.description)
-        body.refresh(); changed()
+        if editor_actions.apply_sample_flaw(ruleset, character, flaw_id):
+            body.refresh()
+            changed()
 
     def set_virtue_flaw_desc(text: str) -> None:
-        if character.virtue_flaw is None:
-            character.virtue_flaw = VirtueFlaw(virtue=VirtueName.COMPASSION, description=text)
-        else:
-            character.virtue_flaw.description = text
+        editor_actions.set_flaw_description(character, text)
 
     def save() -> None:
         save_fn(character)

@@ -17,28 +17,22 @@ from PySide6.QtWidgets import (
 )
 
 from exalted_builder.editor_context import EditorContext
-from exalted_builder.engine import advancement, camp_actions, costs, validate
+from exalted_builder.engine import advancement, camp_actions, costs
 from exalted_builder.models.character import (
     AbilityName,
-    AttributeName,
     Character,
     CollegeRating,
     CraftRating,
     Specialty,
-    VirtueFlaw,
     VirtueName,
 )
-from exalted_builder.ui import theme
+from exalted_builder.ui import editor_actions, theme
+from exalted_builder.ui.editor_actions import BODY_REBUILD_TARGETS
 from exalted_builder.ui import view as viewmod
 
 from .layout import clear_layout
 from .trait_widgets import _TINY_BUTTON, DotTrack, _Panel, _trait_reference_dialog
 
-# The XP-log targets that move the maximum of OTHER rows. A purchase of one of these must
-# rebuild the full body, not its own dot row. ⚠ If you omit a target here, the rows that
-# depend on it keep their old pips until the user opens the tab again. Essence is the one
-# member. Above 5, Essence IS the maximum of every Ability and Attribute (`engine.elder`).
-BODY_REBUILD_TARGETS = {"essence"}
 
 class _EditorPage(QWidget):
     """The shared parts of the Identity page and the Traits page. It supplies a scrollable
@@ -212,21 +206,16 @@ class _EditorPage(QWidget):
         full log. A curse can remove chargen dots, thus its only limit is the floor of the
         trait. This method finds that floor on a copy of the character."""
         char = self._char()
-        dots_down = current - wanted
-        depth = advancement.refundable_depth(char, target, detail)
-        can_refund = depth >= dots_down
-        try:
-            advancement.lower_to(char.model_copy(deep=True), target, wanted, "probe", detail)
-            can_reduce = True
-        except advancement.AdvancementError:
-            can_reduce = False
+        change = editor_actions.TraitDecrease(char, target, current, wanted, detail)
+        can_refund = change.can_refund
+        can_reduce = change.can_reduce()
         if not can_refund and not can_reduce:
             self._notify("Nothing to take back here — no recent purchase of this trait, "
                          "and it is already at its minimum.", "warning")
             refresh()
             return
-        refund_xp = sum(e.cost for e in char.xp_log[len(char.xp_log) - dots_down:]) \
-            if can_refund else 0
+        dots_down = change.dots
+        refund_xp = change.refund_xp
         noun = "dot" if dots_down == 1 else "dots"
 
         dialog = QDialog(self)
@@ -250,10 +239,10 @@ class _EditorPage(QWidget):
         refund = QPushButton(f"Undo purchase — refund {refund_xp} XP")
         refund.setEnabled(can_refund)
         refund.clicked.connect(lambda: _go(
-            lambda: advancement.refund_to(self._ruleset, char, target, wanted, detail)))
+            lambda: change.refund(self._ruleset)))
         lay.addWidget(refund)
         if not can_refund:
-            note = QLabel(f"Only {depth} recent purchase(s) of this trait can be refunded — "
+            note = QLabel(f"Only {change.depth} recent purchase(s) of this trait can be refunded — "
                           f"undo is last-in-first-out, so anything bought since must go first.")
             note.setWordWrap(True)
             note.setStyleSheet("color:#a8a5a0; font-style:italic;")
@@ -264,10 +253,9 @@ class _EditorPage(QWidget):
         curse = QPushButton("Permanent loss — free, refunds no XP")
         curse.setEnabled(can_reduce)
         curse.clicked.connect(lambda: _go(
-            lambda: advancement.lower_to(self._ruleset, char, target, wanted,
-                                         reason.text().strip(), detail)))
+            lambda: change.reduce(reason.text())))
         lay.addWidget(curse)
-        if not can_reduce:
+        if can_reduce:
             note = QLabel("A permanent loss is logged and undoable, reaches chargen "
                           "dots, and gives back no experience.")
             note.setWordWrap(True)
@@ -282,58 +270,21 @@ class _EditorPage(QWidget):
     # structural mutators
     # ------------------------------------------------------------------ #
 
-    def _reset_camp_for_origin(self) -> None:
-        camp, calling, granted = validate.default_camp_and_calling(self._ruleset, self._char())
-        char = self._char()
-        char.camp, char.calling = camp, calling
-        char.granted_charms = granted
-
-    def _drop_orphaned_elemental_powers(self) -> None:
-        char = self._char()
-        legal = validate.legal_elemental_powers(self._ruleset, char)
-        if char.elemental_powers != legal:
-            n = len(char.elemental_powers)
-            char.elemental_powers = legal
-            self._notify(f"Cleared {n} Elemental Power{'s' if n != 1 else ''} — they belong "
-                         "to the Elemental heritage (PG p.68).", "warning")
+    def _identity_changed(self, warning: str) -> None:
+        if warning:
+            self._notify(warning, "warning")
+        self.reload()
 
     def set_exalt_type(self, value: str) -> None:
-        char = self._char()
-        char.exalt_type = value
-        valid = [cd.id for cd in self._ruleset.castes.values() if cd.exalt_type == value]
-        if char.caste not in valid:
-            char.caste = valid[0] if valid else ""
-        origins = viewmod._origin_options(self._ruleset, char)
-        char.origin = next(iter(origins)) if origins else ""
-        nb = self._ruleset.budgets_for(value, char.origin, char.upbringing)
-        if char.essence_rating < nb.essence_start:
-            char.essence_rating = nb.essence_start
-        elif nb.essence_start_cap and char.essence_rating > nb.essence_start_cap:
-            char.essence_rating = nb.essence_start
-        self._reset_camp_for_origin()
-        self._drop_orphaned_elemental_powers()
-        self.reload()
+        self._identity_changed(editor_actions.set_exalt_type(self._ruleset, self._char(), value))
         if self._on_theme_change is not None:
             self._on_theme_change()
 
     def set_caste(self, value: str) -> None:
-        char = self._char()
-        char.caste = value
-        origins = viewmod._origin_options(self._ruleset, char)
-        if char.origin not in origins:
-            char.origin = next(iter(origins)) if origins else ""
-            char.upbringing = ""
-            self._reset_camp_for_origin()
-        self._drop_orphaned_elemental_powers()
-        self.reload()
+        self._identity_changed(editor_actions.set_caste(self._ruleset, self._char(), value))
 
     def set_origin(self, value: str) -> None:
-        char = self._char()
-        char.origin = value
-        char.upbringing = ""
-        self._reset_camp_for_origin()
-        self._drop_orphaned_elemental_powers()
-        self.reload()
+        self._identity_changed(editor_actions.set_origin(self._ruleset, self._char(), value))
 
     def set_upbringing(self, value: str) -> None:
         self._char().upbringing = value
@@ -518,35 +469,15 @@ class _EditorPage(QWidget):
         self.reload()
 
     def set_virtue_flaw_virtue(self, virtue: VirtueName) -> None:
-        """Set which Virtue is flawed, keeping any description already written.
-
-        ⚠ Reload the page. Do not draw the control in place. The sample-Flaw dropdown next
-        to this control is built from the flawed Virtue. Without the rebuild, it offers the
-        Flaws of the OLD Virtue, at the moment when the user reads it."""
-        char = self._char()
-        desc = char.virtue_flaw.description if char.virtue_flaw else ""
-        char.virtue_flaw = VirtueFlaw(virtue=virtue, description=desc)
+        editor_actions.set_flawed_virtue(self._char(), virtue)
         self.reload()
 
     def set_virtue_flaw_sample(self, flaw_id: str) -> None:
-        """Copy a sample Flaw's printed text into the free-text description.
-
-        ⚠ Store a COPY, not a reference (decision 0007: ids for invariant content, inline
-        copies for variable content). The user edits this text, because the book gives
-        these Flaws as a guide to severity. A stored id makes an edited Flaw report that it
-        is the printed Flaw."""
-        flaw = self._ruleset.virtue_flaw_catalog.get(flaw_id or "")
-        if flaw is None:
-            return
-        self.set_virtue_flaw_desc(flaw.description)
-        self.reload()
+        if editor_actions.apply_sample_flaw(self._ruleset, self._char(), flaw_id):
+            self.reload()
 
     def set_virtue_flaw_desc(self, text: str) -> None:
-        char = self._char()
-        if char.virtue_flaw is None:
-            char.virtue_flaw = VirtueFlaw(virtue=VirtueName.COMPASSION, description=text)
-        else:
-            char.virtue_flaw.description = text
+        editor_actions.set_flaw_description(self._char(), text)
 
     def _do_trait(self, action) -> None:
         try:
@@ -589,11 +520,6 @@ class _EditorPage(QWidget):
     # ------------------------------------------------------------------ #
     # body
     # ------------------------------------------------------------------ #
-
-    def _cap_for(self, mf_effects, a: AttributeName, b, attr_trait_cap) -> int:
-        cap = mf_effects.attribute_caps.get(a.value, attr_trait_cap)
-        origin_cap = b.attribute_caps.get(a.value)
-        return min(cap, origin_cap) if origin_cap else cap
 
     def _hold_scroll(self, saved: int) -> None:
         """Keep the body scrolled where it was across the rebuild just done.

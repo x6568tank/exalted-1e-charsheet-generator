@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
 from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import merits as meritsmod
 from exalted_builder.engine import validate
-from exalted_builder.models.character import MeritFlawPurchase
 from exalted_builder.ui import view as viewmod
 
 from .theme import MUTED
@@ -64,18 +63,7 @@ class MeritControls:
             lay.addWidget(muted_label(" ".join(definition.description.split())))
 
     def price(self, definition, state) -> tuple[int, int]:
-        """Input: a definition and a pending-purchase `state` dict. Output:
-        `(points, xp)` for that entry at the selected tier / point value / side."""
-        char = self._ctx.character
-        price = validate.merit_points(
-            definition,
-            MeritFlawPurchase(merit_id=definition.id, tier=state.get("tier", ""),
-                              points=state.get("points", 0),
-                              taken_as=state.get("taken_as", ""),
-                              detail=state.get("detail", "")),
-            char.exalt_type, char.caste)
-        xp = price * self._ruleset.xp_costs_for(char.exalt_type).new_merit_bp_multiplier
-        return price, xp
+        return viewmod.pending_merit_price(self._ruleset, self._ctx.character, definition, state)
 
     def side_needed(self, definition, state) -> bool:
         """True when the entry has two sides and the user has selected no side. ⚠ The side

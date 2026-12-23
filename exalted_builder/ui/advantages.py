@@ -966,16 +966,7 @@ def build_advantages(ruleset: RuleSet, character: Character, save_fn: SaveFn,
                                   label="Applies to",
                                   on_change=lambda e: _mf_changed(detail=e.value or "")
                                   ).classes("w-40").props("dense")
-                price = validate.merit_points(
-                    definition,
-                    MeritFlawPurchase(merit_id=definition.id,
-                                      tier=gain_state.get("tier", ""),
-                                      points=gain_state.get("points", 0),
-                                      taken_as=chosen,
-                                      detail=gain_state.get("detail", "")),
-                    character.exalt_type, character.caste)
-                xp_cost = price * rs.xp_costs_for(
-                    character.exalt_type).new_merit_bp_multiplier
+                price, xp_cost = viewmod.pending_merit_price(rs, character, definition, gain_state)
                 ui.label(f"At the selected tier: {price} points = {xp_cost} XP"
                          ).classes("text-xs opacity-70")
                 _merit_rules_text(definition)
@@ -984,14 +975,7 @@ def build_advantages(ruleset: RuleSet, character: Character, save_fn: SaveFn,
             gain_state["refresh"] = mf_detail.refresh
             # --- lose ------------------------------------------------------ #
             if character.merits_flaws:
-                def _held_name(mp) -> str:
-                    if mp.custom_name:
-                        return mp.custom_name + "  (custom)"
-                    return (rs.merits_flaws[mp.merit_id].name
-                            if mp.merit_id in rs.merits_flaws else mp.merit_id) \
-                        + (f" ({mp.tier})" if mp.tier else "")
-
-                held = {str(i): _held_name(mp)
+                held = {str(i): viewmod.held_merit_name(rs, mp) + ("  (custom)" if mp.custom_name else "")
                         for i, mp in enumerate(character.merits_flaws)}
                 with ui.row().classes("w-full items-center gap-2 no-wrap"):
                     ui.select(held, label="Held",

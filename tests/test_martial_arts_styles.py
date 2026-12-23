@@ -442,20 +442,16 @@ def test_no_second_style_label_generator_disagrees_with_the_authored_name(rulese
 
     ⚠ `.title()` does not repair the hyphen: "Charcoal-March-Of-Spiders".
     """
-    from exalted_builder.ui import picker as pickermod
-    import inspect
-    src = inspect.getsource(pickermod.build_picker)
-    assert "_style_label" in src, (
-        "picker no longer defers to view._style_label — a second label generator has "
-        "come back; the dropdown and the preamble panel will disagree")
-
-    # And assert the labels themselves, so the deferral cannot regress into a
-    # lookalike that reintroduces the slug.
     from exalted_builder.ui import view as viewmod
+    from exalted_builder.ui.view.charm_catalogue import category_label
+
     for category, expected in (
             ("martial_arts:praying-mantis", "Mantis Style"),
             ("martial_arts:charcoal-march-of-spiders", "Charcoal March of Spiders Style"),
             ("martial_arts:violet-bier-of-sorrows", "Violet Bier of Sorrows Style")):
         label = viewmod._style_label(category, ruleset)
         assert label == expected, category
+        short = expected.removesuffix(" Style")
+        assert category_label(ruleset, category) == short
+        assert category_label(ruleset, category, include_group=True) == f"Martial Arts: {short}"
         assert "-" not in label, f"{category}: slug hyphen leaked into {label!r}"

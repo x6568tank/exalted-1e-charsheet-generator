@@ -1904,3 +1904,22 @@ def test_a_charm_bought_before_a_trait_raise_is_not_removable(ruleset, qtbot):
     page._update_action()
     assert not page.action_btn.isEnabled()
     assert "most recent" in page.action_btn.toolTip()
+
+
+def test_dragon_styles_follow_enlightenment_without_leaving_the_tree(ruleset, qtbot):
+    char = Character(id="db", exalt_type="Dragon-Blooded", caste="air")
+    page = CharmsPage(ruleset, EditorContext(char))
+    qtbot.addWidget(page)
+    view, _ = _splat_row(page, "Martial Arts")
+    page.tabs.setCurrentIndex(page.tabs.indexOf(view.parentWidget()))
+    assert _pick_category(view, "martial_arts:enlightenment")
+    combo = view.category_combo
+    assert combo.findData("martial_arts:air-dragon") < 0
+    char.charms.extend(validate.DB_MA_ENLIGHTENMENT_PAIRS[0])
+    page._refresh_current_tree()
+    assert combo.currentData() == "martial_arts:enlightenment"
+    assert combo.findData("martial_arts:air-dragon") >= 0
+    char.charms.pop()
+    page._refresh_current_tree()
+    assert combo.findData("martial_arts:air-dragon") < 0
+    assert combo.findData("martial_arts:five-dragon") >= 0

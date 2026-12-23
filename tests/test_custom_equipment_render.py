@@ -253,3 +253,26 @@ async def test_background_select_options_carry_their_descriptions(user: User) ->
     assert all(described.values()), [k for k, v in described.items() if not v]
     # The tooltip slot itself is registered, else the descriptions are never shown.
     assert 'q-tooltip' in bg.slots['option'].template
+
+
+@pytest.mark.asyncio
+@pytest.mark.nicegui_main_file(MAIN)
+async def test_foreign_picker_keeps_a_valid_tree_when_changing_groups(user: User) -> None:
+    from nicegui.elements.toggle import Toggle
+
+    await user.open("/eclipse-picker")
+    elements = user.client.elements.values()
+    selectors = {s._props.get("label"): s for s in elements if isinstance(s, Select)}
+    toggle = next(t for t in elements if isinstance(t, Toggle) and "styles" in t.options)
+    splat, category = selectors["Splat"], selectors["Category"]
+    assert "Lunar" in splat.options
+    splat.set_value("Lunar")
+    assert category.value in category.options
+    toggle.set_value("styles")
+    assert "Lunar" not in splat.options
+    assert splat.value == "Solar"
+    assert category.value in category.options
+    assert category.value.startswith("martial_arts:")
+    toggle.set_value("abilities")
+    assert "Lunar" in splat.options
+    assert "melee" in category.options
