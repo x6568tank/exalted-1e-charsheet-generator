@@ -68,6 +68,42 @@ class DescribedSelect(ui.select):
             self._props["options"] = described
 
 
+class DotTrack(ui.html):
+    """The pips of one trait, as ONE element. `rating` pips of `pips` are filled.
+
+    `on_pip` receives the 1-based number of the clicked pip.
+
+    ⚠ Do not use one `ui.icon` for each pip. A page has more than 200 pips, and each
+    element and its listener cost build time on the single worker of the hosted site.
+
+    ⚠ The markup of a pip is the markup of `ui.icon`, thus the look is the same."""
+
+    def __init__(self, on_pip) -> None:
+        # The content comes from two integers, thus there is nothing to sanitize.
+        super().__init__(sanitize=False)
+        self.rating = self.pips = 0
+        self._on_pip = on_pip
+        self.classes("flex flex-nowrap items-center")
+        self.on("click", self._clicked, js_handler="""(e) => {
+            const pip = e.target.closest("[data-pip]");
+            if (pip) emit(Number(pip.dataset.pip));
+        }""")
+
+    def show(self, rating: int, pips: int) -> None:
+        """Paint `rating` filled pips of `pips`."""
+        self.rating, self.pips = rating, pips
+        self.set_content("".join(
+            f'<i class="q-icon notranslate material-icons cursor-pointer" aria-hidden="true" '
+            f'style="font-size:1rem" data-pip="{i}">'
+            f'{"circle" if i <= rating else "radio_button_unchecked"}</i>'
+            for i in range(1, pips + 1)))
+
+    def _clicked(self, e) -> None:
+        # ⚠ The number comes from the browser. Accept a pip of this track only.
+        if type(e.args) is int and 1 <= e.args <= self.pips:
+            self._on_pip(e.args)
+
+
 def dot_track(pal, on_change=None, *, buy=None):
     """Build the clickable dot-track rating control, bound to a palette.
 
@@ -84,16 +120,9 @@ def dot_track(pal, on_change=None, *, buy=None):
     """
     def dots(get, setv, lo: int, hi: int, target: str | None = None,
              detail: str = ""):
-        @ui.refreshable
         def show() -> None:
             v = get()
-            top = max(hi, v)            # always show enough pips to step a too-high value down
-            with ui.row().classes("gap-0 items-center no-wrap"):
-                for i in range(1, top + 1):
-                    icon = "circle" if i <= v else "radio_button_unchecked"
-                    (ui.icon(icon, size="1rem")
-                       .classes("cursor-pointer").style(f"color:{pal.accent}")
-                       .on("click", lambda e, i=i: click(i)))
+            track.show(v, max(hi, v))   # always enough pips to step a too-high value down
 
         def click(i: int) -> None:
             cur = get()
@@ -101,13 +130,14 @@ def dot_track(pal, on_change=None, *, buy=None):
             # Post-lock, the click is a purchase, a refund or a curse — never a write.
             # `buy` returns True when it has taken responsibility for it.
             if buy is not None and target is not None:
-                if buy(target, cur, new, show.refresh, detail):
+                if buy(target, cur, new, show, detail):
                     return
             setv(new)
-            show.refresh()
+            show()
             if on_change is not None:
                 on_change()
 
+        track = DotTrack(click).style(f"color:{pal.accent}")
         show()
 
     return dots

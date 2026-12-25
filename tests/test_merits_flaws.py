@@ -3185,11 +3185,16 @@ async def test_the_trait_surface_honours_merit_raised_trait_ceilings(user) -> No
     tracks that replaced it read the cap from the engine, so Strength 6 (Legendary
     Attribute) and Valor 6 (True Paragon) are CLICKABLE — a track only renders as many
     pips as the ceiling allows, so a 6th pip existing is the assertion."""
-    from nicegui.elements.icon import Icon
+    from exalted_builder.ui.trait_widgets import DotTrack
     await user.open('/xp-caps')
-    pips = [el for el in user.client.elements.values() if isinstance(el, Icon)
-            and el.props.get("name") in ("circle", "radio_button_unchecked")]
-    assert pips, "no dot tracks rendered at all"
+    elements = list(user.client.elements.values())
+    for trait in ("Strength", "Valor"):
+        # The label and its track are in the same row, thus in the same slot.
+        rows = {id(el.parent_slot) for el in elements
+                if isinstance(el, ui.label) and el.text == trait}
+        tracks = [el.pips for el in elements
+                  if isinstance(el, DotTrack) and id(el.parent_slot) in rows]
+        assert tracks == [6], f"{trait} offers {tracks} pips"
 
 
 def test_the_engine_allows_both_ceilings_the_xp_tab_was_hiding(rs):

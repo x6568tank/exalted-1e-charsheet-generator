@@ -254,15 +254,11 @@ async def test_r5_chargen_dot_track_offers_ten_for_mf_artifact_and_five_for_sola
     lift) and a Solar one stays at 5. This is the control a hardcoded 5 was invisible
     to — the lift could not even be recorded."""
     await user.open('/mf-artifact-chargen')
-    mf_pips = sorted([e for e in user.client.elements.values() if isinstance(e, ui.icon)],
-                     key=lambda e: e.id)
-    assert len(mf_pips) == 10, \
-        f"MF Artifact row should offer 10 pips, got {len(mf_pips)}"
+    mf_pips = _pips(user)
+    assert mf_pips == 10, f"MF Artifact row should offer 10 pips, got {mf_pips}"
     await user.open('/solar-artifact-chargen')
-    sol_pips = sorted([e for e in user.client.elements.values() if isinstance(e, ui.icon)],
-                      key=lambda e: e.id)
-    assert len(sol_pips) == 5, \
-        f"Solar Artifact row should stay at 5 pips, got {len(sol_pips)}"
+    sol_pips = _pips(user)
+    assert sol_pips == 5, f"Solar Artifact row should stay at 5 pips, got {sol_pips}"
 
 
 @pytest.mark.asyncio
@@ -395,9 +391,9 @@ def test_connections_caps_the_row_at_five_and_the_total_at_the_attribute_sum(rs)
 # --------------------------------------------------------------------------- #
 
 def _pips(user) -> int:
-    """Pip icons on the page. Each route holds exactly ONE dotted Background row."""
-    from nicegui import ui as _ui
-    return len([e for e in user.client.elements.values() if isinstance(e, _ui.icon)])
+    """Pips on the page. Each route holds exactly ONE dotted Background row."""
+    from exalted_builder.ui.trait_widgets import DotTrack
+    return sum(e.pips for e in user.client.elements.values() if isinstance(e, DotTrack))
 
 
 @pytest.mark.asyncio

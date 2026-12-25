@@ -437,7 +437,13 @@ async def test_save_status_recovers_after_failure(user: User, monkeypatch) -> No
     ctx = await _new_character(user)
     ctx.character.name = "Still here"
     timers = {timer.callback.__name__: timer.callback for timer in _timers(user)}
-    timers["pending_save"]()
+
+    def fire(name: str) -> None:
+        """⚠ A real timer runs its callback in the client. `ui.notify` needs that."""
+        with user.client:
+            timers[name]()
+
+    fire("pending_save")
     await user.should_see(marker="save-status", content="Saving…")
 
     def fail(*args, **kwargs):
@@ -445,10 +451,11 @@ async def test_save_status_recovers_after_failure(user: User, monkeypatch) -> No
 
     with monkeypatch.context() as patch:
         patch.setattr(persistence, "save_character", fail)
-        timers["poll_save"]()
-        timers["pending_save"]()
+        fire("poll_save")
+        fire("pending_save")
         await user.should_see(marker="save-status", content="Save failed")
-    timers["poll_save"]()
+        await user.should_see("Auto-save failed: Disk full")
+    fire("poll_save")
     await user.should_see(marker="save-status", content="Saved")
     assert persistence.load_character(ctx.save_path, absorb_custom=False).name == "Still here"
 

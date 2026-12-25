@@ -11,6 +11,7 @@ from nicegui import ui
 
 import exalted_builder
 from exalted_builder import rules_db
+from exalted_builder.ui.trait_widgets import DotTrack
 
 DATA_DIR = Path(exalted_builder.__file__).parent / "data"
 
@@ -523,13 +524,11 @@ async def test_the_rung_follows_the_rating_in_play(user) -> None:
     assert not any("Two allies" in t for t in texts), texts
 
 
-def _click_pip(el) -> None:
-    """Dispatch a click to ONE pip icon. `user.find(...).click()` would fire every
-    matching element and `.elements` is an unordered set, so the pip is picked by id
-    order and its own listener invoked directly — the harness dispatches no bubbling
-    click to an icon inside a row anyway."""
-    el._handle_event({"id": el.id, "listener_id": list(el._event_listeners)[0],
-                      "args": {}})
+def _click_pip(track, pip) -> None:
+    """Send the event of a click on pip number `pip`. The harness runs no JavaScript,
+    so the js_handler that reads the number off the pip is not exercised here."""
+    track._handle_event({"id": track.id, "listener_id": list(track._event_listeners)[0],
+                         "args": pip})
 
 
 @pytest.mark.asyncio
@@ -539,10 +538,14 @@ async def test_the_rung_follows_a_dot_track_click_at_chargen(user) -> None:
     writes the rating and must call the row's sync. The page holds exactly one dotted
     row (one Background, no Merits), so the pips are unambiguous."""
     await user.open('/backgrounds-rung')
-    pips = sorted([e for e in user.client.elements.values() if isinstance(e, ui.icon)],
-                  key=lambda e: e.id)
-    assert len(pips) == 5, f"expected one 5-pip Background row, got {len(pips)} pips"
-    _click_pip(pips[4])                                   # Allies 2 -> 5
+    [track] = [e for e in user.client.elements.values() if isinstance(e, DotTrack)]
+    assert (track.rating, track.pips) == (2, 5)
+    for forged in (0, 6, -1, 2.5, "5", None, True, {}):   # not a pip of this track
+        _click_pip(track, forged)
+    assert track.rating == 2
+    _click_pip(track, 5)                                  # Allies 2 -> 5
+    assert track.rating == 5
+    assert track.content.count(">circle<") == 5
     await user.should_see("Five allies")
     texts = _bg_rung_texts(user)
     assert not any("Two allies" in t for t in texts), texts

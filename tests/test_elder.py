@@ -238,20 +238,21 @@ def test_essence_rebuilds_the_whole_editor_body():
 # --------------------------------------------------------------------------- #
 # The dot row `hi` is the splat ceiling UNLESS essence_cap_override lifts it: Essence
 # Mastery on a mortal (p.114), Awakened Essence on a God-Blooded. The row is the UI
-# gate of the buy path. Count the pip icons of the row through the harness.
+# gate of the buy path. Count the pips of the row through the harness.
 
 def _essence_pips(user) -> int:
-    """The number of pip icons under the editor's Essence row — the `top` the dot track
+    """The number of pips under the editor's Essence row — the `top` the dot track
     drew, i.e. the highest rating the row offers."""
     from nicegui import ui
+
+    from exalted_builder.ui.trait_widgets import DotTrack
 
     ess = next(e for e in user.client.elements.values()
                if isinstance(e, ui.label) and getattr(e, "text", "") == "Essence")
     row = getattr(getattr(ess, "parent_slot", None), "parent", None)
     assert row is not None, "the Essence row did not render"
-    icons = [e for e in user.client.elements.values()
-             if isinstance(e, ui.icon) and _descends_from(e, row)]
-    return len(icons)
+    return sum(e.pips for e in user.client.elements.values()
+               if isinstance(e, DotTrack) and _descends_from(e, row))
 
 
 def _descends_from(el, ancestor) -> bool:
