@@ -17,7 +17,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
@@ -33,8 +34,8 @@ from exalted_builder.models.rules import RuleSet
 from exalted_builder.ui import pdf, theme
 from exalted_builder.ui import view as viewmod
 
-from . import theme as qtheme, unsaved
-from .layout import clear_layout
+from . import theme as qtheme, unsaved, window_state
+from .layout import add_action, clear_layout
 from .advantages import AdvantagesPage
 from .charms import CharmsPage
 from .gear import GearPage
@@ -73,10 +74,17 @@ class MainWindow(QMainWindow):
     bottom status strip over the shared character context."""
 
     def __init__(self, ruleset: RuleSet, character: Character, save_path: Path,
-                 *, ctx: EditorContext | None = None, parent=None):
+                 *, ctx: EditorContext | None = None, saved: bool = False,
+                 settings: QSettings | None = None, parent=None):
+        """`saved` is true when `save_path` is the file that `character` came from. Save
+        then writes to it with no question. `settings` holds the window geometry; None
+        keeps the default size (see `window_state`)."""
         super().__init__(parent)
+        self._settings = settings
         self._ruleset = ruleset
         self._ctx = ctx if ctx is not None else make_context(character, save_path)
+        if saved:
+            self._ctx.saved_path = self._ctx.save_path
         self._state = {"tab": "Identity"}
         # ⚠ This is a CALCULATOR field, not a character trait. `Character.age` does not
         # exist, and age gates nothing (human's ruling). The window holds this value. Thus
@@ -88,6 +96,7 @@ class MainWindow(QMainWindow):
         self._party_window: PartyWindow | None = None
 
         self.resize(1280, 880)
+        window_state.restore(self, settings, "builder/geometry")
         self._build_toolbar()
         self._build_shell()
         self.statusBar().showMessage("")
@@ -109,8 +118,14 @@ class MainWindow(QMainWindow):
 
     def _apply_chrome(self) -> None:
         pal = self._pal()
-        self.setWindowTitle(f"Exalted 1e — {pal.splat_label} Builder")
+        self._sync_title()
         qtheme.apply(self, pal)
+
+    def _sync_title(self) -> None:
+        """The window title. It names the file that Save writes to."""
+        path = self._ctx.saved_path
+        self.setWindowTitle(f"Exalted 1e — {self._pal().splat_label} Builder"
+                            + (f" — {path.name}" if path else ""))
 
     # ---- toolbar + shell ------------------------------------------------- #
 
@@ -120,10 +135,11 @@ class MainWindow(QMainWindow):
         self.addToolBar(tb)
         # ⚠ Write `&&`. In action text, one `&` is the mnemonic marker of Qt, and Qt
         # removes it from the display. "Finish & Lock" then shows as "Finish  Lock".
-        tb.addAction("New", self._confirm_new)
-        tb.addAction("Load", self._open_load)
-        tb.addAction("Save", self._save)
-        tb.addAction("Print", self._export_pdf)
+        add_action(tb, "New", self._confirm_new, "Ctrl+N")
+        add_action(tb, "Load", self._open_load, "Ctrl+O")
+        add_action(tb, "Save", self._save, "Ctrl+S")
+        add_action(tb, "Save as…", self._save_as, "Ctrl+Shift+S")
+        add_action(tb, "Print", self._export_pdf, "Ctrl+P")
         # Only the action that applies is shown. `_sync_tabs` switches them, because
         # it runs on every change of the lock state.
         self._lock_action = tb.addAction("Finish && Lock", self._finish)
@@ -196,6 +212,9 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(self._pages[name])
         self.rail.currentRowChanged.connect(self._on_rail_changed)
         self.rail.setCurrentRow(0)
+        for number in range(1, len(_RAIL_TABS) + 1):
+            shortcut = QShortcut(QKeySequence(f"Ctrl+{number}"), self)
+            shortcut.activated.connect(lambda n=number: self._show_tab_number(n))
 
         central = QWidget()
         lay = QVBoxLayout(central)
@@ -209,6 +228,18 @@ class MainWindow(QMainWindow):
         lay.addLayout(mid, 1)
         lay.addWidget(self.status)
         self.setCentralWidget(central)
+
+    def _shown_rows(self) -> list[int]:
+        """The rail rows that the user can see, from top to bottom."""
+        return [row for row in range(self.rail.count())
+                if not self.rail.item(row).isHidden()]
+
+    def _show_tab_number(self, number: int) -> None:
+        """Show the tab at position `number` on the visible rail. The first tab is 1.
+        ⚠ Count the VISIBLE tabs. Play is hidden before the lock."""
+        rows = self._shown_rows()
+        if number <= len(rows):
+            self.rail.setCurrentRow(rows[number - 1])
 
     def _on_rail_changed(self, row: int) -> None:
         # A page that the shell shows calculates again from the shared character. Thus a
@@ -256,6 +287,8 @@ class MainWindow(QMainWindow):
         self._syncing = True
         for name in _RAIL_TABS:
             self.rail.item(_RAIL_TABS.index(name)).setHidden(name not in visible)
+        for number, row in enumerate(self._shown_rows(), start=1):
+            self.rail.item(row).setToolTip(f"Ctrl+{number}")
         # `resolve_tab` uses the old keys. Change the current rail tab to an old key,
         # resolve it, then change the result back. An "Edit" result becomes Identity.
         # ⚠ `resolve_tab` can return "Combos", which is not a rail tab. The
@@ -549,6 +582,7 @@ class MainWindow(QMainWindow):
     # ---- load / save / new ---------------------------------------------- #
 
     def _can_replace_character(self) -> bool:
+        unsaved.commit_pending(self)
         # A member stays in the party when the editor switches targets. Its
         # changes are covered by the party prompt, including on application exit.
         char = self._ctx.character
@@ -581,19 +615,28 @@ class MainWindow(QMainWindow):
         self._apply_loaded(loaded, Path(path), Path(path).stem)
 
     def _save(self) -> bool:
-        default = persistence.suggested_filename(self._ctx.character)
-        path, _ = QFileDialog.getSaveFileName(self, "Save character",
-                                              str(self._ctx.directory / default),
+        """Save to the file of this character. A character with no file yet goes to
+        `_save_as`. Returns false when nothing was written."""
+        path = self._ctx.saved_path
+        return self._save_as() if path is None else self._write(path)
+
+    def _save_as(self) -> bool:
+        """Ask for a file, then save to it. Later saves go to that file."""
+        default = (self._ctx.saved_path or self._ctx.directory
+                   / persistence.suggested_filename(self._ctx.character))
+        path, _ = QFileDialog.getSaveFileName(self, "Save character", str(default),
                                               "Character files (*.json)")
-        if not path:
-            return False
+        return bool(path) and self._write(Path(path))
+
+    def _write(self, path: Path) -> bool:
+        unsaved.commit_pending(self)
         try:
-            self._ctx.save_character_as(Path(path))
+            self._ctx.save_character_as(path)
         except Exception as ex:               # noqa: BLE001 - surface write errors
             self._notify(f"Save failed: {ex}", "warning")
             return False
+        self._sync_title()
         self._notify(f"Saved to {path}", "info")
-
         return True
 
     def _confirm_new(self) -> None:
@@ -699,6 +742,7 @@ class MainWindow(QMainWindow):
                 self._ruleset, self._ctx,
                 on_open_member=self._open_member,
                 on_close_member=self._ctx.close_member,
+                settings=self._settings,
                 parent=None)
         return self._party_window
 
@@ -748,6 +792,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             self._party_window.close()
+        window_state.remember(self, self._settings, "builder/geometry")
         super().closeEvent(event)
 
 

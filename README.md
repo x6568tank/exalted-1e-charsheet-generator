@@ -244,10 +244,22 @@ There's also a **wiki** of rules reference, readable without an account.
 ## Saving
 
 **Save** in the desktop app writes plain, readable JSON you can hand-edit if you know
-what you're doing. The website saves as you go, and **Download a copy** gets you the same
+what you're doing. The first save asks where to put the file; after that, Save writes
+straight to it, and **Save as…** picks a new one. The website saves as you go, and **Download a copy** gets you the same
 file; importing one on `/home` brings it back.
 The desktop app asks you to save before discarding edits. Closing the party window
 keeps the party in memory. When you quit the builder, it checks the party too.
+
+Keyboard shortcuts in the desktop app:
+
+| Keys | Builder | Party window |
+|---|---|---|
+| Ctrl+S | Save | Save party |
+| Ctrl+Shift+S | Save as… | Save party as… |
+| Ctrl+O | Load | Load party |
+| Ctrl+N | New | New party |
+| Ctrl+P | Print | Print all |
+| Ctrl+1 to Ctrl+9 | Go to that tab, counting down the left side | |
 
 New files include a document type and format version. Older saves still open, and the
 app checks that you picked the right kind of file before replacing your work.

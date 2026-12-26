@@ -17,6 +17,7 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 from pathlib import Path
 
 from PySide6.QtGui import QAction, QPalette
+from PySide6.QtWidgets import QApplication
 
 from exalted_builder.engine import advancement, lifecycle
 from exalted_builder.models.character import Character
@@ -626,3 +627,265 @@ def test_party_edits_survive_cancel_and_prompt_once_on_exit(ruleset, qtbot, monk
     assert win.close()
     assert prompts == [party]
     assert persistence.load_party(target).members[0].character.xp_earned == 8
+
+
+# --------------------------------------------------------------------------- #
+# Save with no question, the shortcuts, and the window size
+# --------------------------------------------------------------------------- #
+
+def _no_dialog(*_args):
+    raise AssertionError("a file dialog opened")
+
+
+def _saved_window(ruleset, qtbot, tmp_path, char=None):
+    """A builder over a character that came from a file, shown and active."""
+    from exalted_builder import persistence
+    path = persistence.save_character(char or _party_char(), tmp_path / "hero.json")
+    win = MainWindow(ruleset, persistence.load_character(path), path, saved=True)
+    qtbot.addWidget(win)
+    _activate(qtbot, win)
+    return win, path
+
+
+def _activate(qtbot, win):
+    """Show `win` and wait until it is active. A key reaches a shortcut only then."""
+    with qtbot.waitActive(win):
+        win.show()
+        win.activateWindow()
+
+
+def _press(qtbot, win, key, *, shift=False):
+    from PySide6.QtCore import Qt
+    modifiers = Qt.ControlModifier | (Qt.ShiftModifier if shift else Qt.NoModifier)
+    qtbot.keyClick(win.focusWidget() or win, key, modifiers)
+    QApplication.processEvents()
+
+
+def test_ctrl_s_saves_to_the_known_file_with_no_dialog(ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QFileDialog
+    from exalted_builder import persistence
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", _no_dialog)
+    win, path = _saved_window(ruleset, qtbot, tmp_path)
+    assert path.name in win.windowTitle()
+    win._ctx.character.name = "Renamed"
+    _press(qtbot, win, Qt.Key_S)
+    # ⚠ A new name does not move the file. Save writes to the file that was opened.
+    assert persistence.load_character(path).name == "Renamed"
+    assert list(tmp_path.iterdir()) == [path]
+    assert not win._ctx.character_dirty
+
+
+def test_save_asks_when_the_character_has_no_file(ruleset, qtbot, monkeypatch, tmp_path):
+    """⚠ `save_path` is only a suggestion for a new character. A file of a different
+    character can have that name, and a save with no question destroys it."""
+    from PySide6.QtWidgets import QFileDialog
+    from exalted_builder import persistence
+    other = persistence.save_character(_party_char("Other"), tmp_path / "unnamed.json")
+    asked = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *a: (asked.append(a[2]), ("", ""))[1])
+    win = MainWindow(ruleset, _party_char("Mine"), other)
+    qtbot.addWidget(win)
+    assert not win._save()
+    assert len(asked) == 1
+    assert persistence.load_character(other).name == "Other"
+
+    # The first answer is the file from then on.
+    target = tmp_path / "mine.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(target), ""))
+    assert win._save()
+    assert target.name in win.windowTitle()
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", _no_dialog)
+    assert win._save()
+
+
+def test_new_and_a_party_member_forget_the_file(ruleset, qtbot, monkeypatch, tmp_path):
+    """⚠ A stale file here overwrites the character that was open before."""
+    from PySide6.QtWidgets import QFileDialog
+    from exalted_builder import persistence
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: ("", ""))
+    win, path = _saved_window(ruleset, qtbot, tmp_path)
+    win._confirm_new()
+    assert path.name not in win.windowTitle()
+    assert not win._save()
+
+    win, path = _saved_window(ruleset, qtbot, tmp_path, _party_char("Keep"))
+    win.party_window().add_character(_party_char("Member"))
+    win._open_member(0)
+    assert not win._save()
+    assert persistence.load_character(path).name == "Keep"
+
+
+def test_load_sets_the_file(ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+    from exalted_builder import persistence
+    win, _ = _saved_window(ruleset, qtbot, tmp_path)
+    other = persistence.save_character(_party_char("Other"), tmp_path / "other.json")
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (str(other), ""))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", _no_dialog)
+    win._open_load()
+    win._ctx.character.name = "Edited"
+    assert win._save()
+    assert persistence.load_character(other).name == "Edited"
+
+
+def test_save_as_always_asks_and_moves_the_file(ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QFileDialog
+    from exalted_builder import persistence
+    win, path = _saved_window(ruleset, qtbot, tmp_path, _party_char("First"))
+    target = tmp_path / "copy.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(target), ""))
+    win._ctx.character.name = "Second"
+    _press(qtbot, win, Qt.Key_S, shift=True)
+    assert persistence.load_character(target).name == "Second"
+    assert persistence.load_character(path).name == "First"
+    assert win._ctx.saved_path == target
+
+
+def _type_a_specialty(win, qtbot):
+    """Type in a specialty field on Traits, and leave the focus in it. That field writes on
+    `editingFinished` only."""
+    from PySide6.QtWidgets import QLineEdit
+    win.rail.setCurrentRow(_RAIL_TABS.index("Traits"))
+    field = next(e for e in win.stack.currentWidget().findChildren(QLineEdit)
+                 if e.objectName().startswith("specialty.name.melee"))
+    field.setFocus()
+    field.setText("Daiklaves")
+    assert field.hasFocus()
+
+
+def _with_specialty():
+    from exalted_builder.models.character import AbilityName, Specialty
+    char = _party_char()
+    char.abilities[AbilityName.MELEE] = 3
+    char.specialties = [Specialty(ability=AbilityName.MELEE, name="Swords", rating=1)]
+    return char
+
+
+def test_a_save_includes_the_field_that_the_user_types_in(ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QFileDialog
+    from exalted_builder import persistence
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", _no_dialog)
+    win, path = _saved_window(ruleset, qtbot, tmp_path, _with_specialty())
+    _type_a_specialty(win, qtbot)
+    _press(qtbot, win, Qt.Key_S)
+    assert [s.name for s in persistence.load_character(path).specialties] == ["Daiklaves"]
+
+
+def test_close_asks_about_the_field_that_the_user_types_in(ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+    win, _ = _saved_window(ruleset, qtbot, tmp_path, _with_specialty())
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a: (asked.append(1), QMessageBox.StandardButton.Cancel)[1])
+    _type_a_specialty(win, qtbot)
+    assert not win.close()
+    assert asked
+
+
+def test_ctrl_number_counts_the_visible_tabs(ruleset, qtbot, tmp_path):
+    from PySide6.QtCore import Qt
+    win, _ = _saved_window(ruleset, qtbot, tmp_path, Character(id="c", exalt_type="Solar"))
+    visible = _visible(win)
+    assert "Play" not in visible
+    for number, name in enumerate(visible, start=1):
+        _press(qtbot, win, Qt.Key(Qt.Key_0 + number))
+        assert win.rail.currentItem().text() == name
+        assert win.rail.currentItem().toolTip() == f"Ctrl+{number}"
+    before = win.rail.currentRow()
+    _press(qtbot, win, Qt.Key(Qt.Key_0 + len(visible) + 1))
+    assert win.rail.currentRow() == before
+
+
+def test_the_party_window_saves_to_its_file_with_no_dialog(ruleset, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QFileDialog
+    from exalted_builder import persistence
+    win, path = _saved_window(ruleset, qtbot, tmp_path, _party_char("Builder"))
+    party = win.party_window()
+    qtbot.addWidget(party)
+    _activate(qtbot, party)
+    target = tmp_path / "circle.party.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(target), ""))
+    _press(qtbot, party, Qt.Key_S)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", _no_dialog)
+    party._party().name = "Circle"
+    win._ctx.character.name = "Not saved"
+    _press(qtbot, party, Qt.Key_S)
+    assert persistence.load_party(target).name == "Circle"
+    # The key operates in its own window only.
+    assert persistence.load_character(path).name == "Builder"
+
+
+def test_the_window_sizes_return(ruleset, qtbot, tmp_path):
+    from PySide6.QtCore import QSettings
+    store = str(tmp_path / "ui.ini")
+
+    def build():
+        win = MainWindow(ruleset, _party_char(), tmp_path / "c.json",
+                         settings=QSettings(store, QSettings.Format.IniFormat))
+        qtbot.addWidget(win)
+        qtbot.addWidget(win.party_window())
+        return win
+
+    win = build()
+    default = win.size()
+    win.show()
+    win.party_window().show()
+    win.resize(700, 610)
+    win.party_window().resize(720, 580)
+    # ⚠ Compare the HEIGHT of the builder only. The offscreen screen is 800x800, and the
+    # builder has a larger minimum width. Qt fits a restored window to the screen.
+    sizes = win.height(), win.party_window().size()
+    assert sizes[0] != default.height()
+    assert win.close()
+
+    again = build()
+    assert (again.height(), again.party_window().size()) == sizes
+
+
+@pytest.mark.parametrize("bad", ["not geometry", 7])
+def test_a_damaged_window_size_is_ignored(ruleset, qtbot, tmp_path, bad):
+    from PySide6.QtCore import QSettings
+    settings = QSettings(str(tmp_path / "ui.ini"), QSettings.Format.IniFormat)
+    settings.setValue("builder/geometry", bad)
+    win = MainWindow(ruleset, _party_char(), tmp_path / "c.json", settings=settings)
+    qtbot.addWidget(win)
+    assert (win.width(), win.height()) == (1280, 880)
+
+
+def test_no_tab_opens_a_stray_window(ruleset, qtbot, qapp, tmp_path):
+    """`setVisible(True)` on a widget with no parent opens a window for a moment. That
+    window takes the focus, and every shortcut of the builder then stops.
+
+    ⚠ The foreign-splat privilege is on. The Splat dropdown shows only then."""
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QWidget
+    from exalted_builder.models.character import AbilityName, HouseRules
+
+    char = Character(id="x", exalt_type="Solar", caste="eclipse", essence_rating=5,
+                     abilities={a: 5 for a in AbilityName},
+                     house_rules=HouseRules(st_foreign_charms=True))
+    win, _ = _saved_window(ruleset, qtbot, tmp_path, char)
+    stray = []
+
+    class Watch(QObject):
+        def eventFilter(self, target, event):          # noqa: N802 - Qt override
+            if (event.type() == QEvent.Type.Show and isinstance(target, QWidget)
+                    and target.isWindow()):
+                stray.append(type(target).__name__)
+            return False
+
+    watch = Watch()
+    qapp.installEventFilter(watch)
+    try:
+        for row in win._shown_rows():
+            win.rail.setCurrentRow(row)
+            QApplication.processEvents()
+    finally:
+        qapp.removeEventFilter(watch)
+    assert stray == []
+    assert win.isActiveWindow()

@@ -691,7 +691,7 @@ class PartyPage(QWidget):
             head.setObjectName(f"party.batch.fold.{batch.key}")
             head.setFlat(True)
             head.setStyleSheet(f"text-align:left; color:{MUTED};")
-            box = QWidget()
+            box = QWidget(self)
             box_lay = QVBoxLayout(box)
             box_lay.setContentsMargins(16, 0, 0, 4)
             box_lay.setSpacing(1)

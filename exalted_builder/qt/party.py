@@ -80,8 +80,9 @@ from exalted_builder.ui import pdf, theme
 from exalted_builder.ui import view as viewmod
 
 from . import theme as qtheme
-from . import unsaved
+from . import unsaved, window_state
 from .adversaries import AdversariesPage
+from .layout import add_action
 from .party_page import _BOXES_PER_ROW as _BOXES_PER_ROW
 from .party_page import PartyPage
 from .sheet import (
@@ -179,8 +180,10 @@ class PartyWindow(QMainWindow):
     """The Storyteller's second window. `on_open_member(index)` re-points the builder;
     `on_close_member()` tells it to stop pointing at one."""
 
-    def __init__(self, ruleset, ctx: EditorContext, *, on_open_member, on_close_member, parent=None):
+    def __init__(self, ruleset, ctx: EditorContext, *, on_open_member, on_close_member,
+                 settings=None, parent=None):
         super().__init__(parent)
+        self._settings = settings
         self._ruleset = ruleset
         self._ctx = ctx
         self._on_open_member = on_open_member
@@ -189,6 +192,7 @@ class PartyWindow(QMainWindow):
         # second messaging channel with no caller becomes a dead field.
 
         self.resize(1180, 860)
+        window_state.restore(self, settings, "party/geometry")
         self._build_toolbar()
 
         self.party_page = PartyPage(
@@ -288,10 +292,11 @@ class PartyWindow(QMainWindow):
         tb.addWidget(self.name_edit)
         tb.addSeparator()
         tb.addAction("Add character", self._add_character)
-        tb.addAction("Save party", self._save_party)
-        tb.addAction("Load party", self._load_party)
-        tb.addAction("Print all", lambda: self._export_pdf(None))
-        tb.addAction("New party", self._confirm_new_party)
+        add_action(tb, "Save party", self._save_party, "Ctrl+S")
+        add_action(tb, "Save party as…", self._save_party_as, "Ctrl+Shift+S")
+        add_action(tb, "Load party", self._load_party, "Ctrl+O")
+        add_action(tb, "Print all", lambda: self._export_pdf(None), "Ctrl+P")
+        add_action(tb, "New party", self._confirm_new_party, "Ctrl+N")
 
     def _rename(self, text: str) -> None:
         # ⚠ Write the title only. A re-theme here rebuilds the line edit of the toolbar on
@@ -432,8 +437,13 @@ class PartyWindow(QMainWindow):
 
     # ---- save / load / new ----------------------------------------------- #
 
+    def closeEvent(self, event):              # noqa: N802 - Qt override
+        window_state.remember(self, self._settings, "party/geometry")
+        super().closeEvent(event)
+
     def can_replace_party(self) -> bool:
         # Closing this window only hides it. The main window calls this on exit.
+        unsaved.commit_pending(self)
         party = self._party()
         if not self._ctx.party_dirty:
             return True
@@ -441,19 +451,27 @@ class PartyWindow(QMainWindow):
         return unsaved.confirm_replace(self, label, self._save_party)
 
     def _save_party(self) -> bool:
+        """Save to the file of this party. A party with no file yet goes to
+        `_save_party_as`. Returns false when nothing was written."""
+        path = self._ctx.party_path
+        return self._save_party_as() if path is None else self._write_party(path)
+
+    def _save_party_as(self) -> bool:
+        """Ask for a file, then save to it. Later saves go to that file."""
         default = persistence.suggested_party_filename(self._party())
         start = self._ctx.party_path or (self._ctx.directory / default)
         path, _ = QFileDialog.getSaveFileName(self, "Save party", str(start),
                                               "Party files (*.json)")
-        if not path:
-            return False
+        return bool(path) and self._write_party(Path(path))
+
+    def _write_party(self, path: Path) -> bool:
+        unsaved.commit_pending(self)
         try:
-            self._ctx.save_party_as(Path(path))
+            self._ctx.save_party_as(path)
         except Exception as ex:               # noqa: BLE001 - surface write errors
             self._notify_status(f"Save failed: {ex}", "warning")
             return False
         self._notify_status(f"Saved party to {path}")
-
         return True
 
     def _load_party(self) -> None:

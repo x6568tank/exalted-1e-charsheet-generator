@@ -1,6 +1,9 @@
 """exalted_builder/qt/layout.py — layout teardown and the empty-table note, in ONE place.
 
-Three shapes that the surfaces in the port need.
+Four shapes that the surfaces in the port need.
+
+`add_action` — input: a toolbar, a caption, a slot and a key. Output: the action, with the
+key in its tooltip.
 
 `clear_layout` — input: a QLayout. Output: the layout is empty, and every descendant
 stops painting immediately. Mechanism: take each item; hide, unparent and
@@ -21,6 +24,9 @@ once synchronously leaves widgets that paint at stale geometry. Each build stack
 last one. Hide and unparent the widget immediately. `deleteLater()` then frees the C++
 object.
 
+⚠ **Give a widget its parent before you show it.** `setVisible(True)` on a widget with no
+parent opens a WINDOW. That window takes the focus, and the shortcuts of the builder stop.
+
 ⚠ **Call `clear_layout`. Do not write a new teardown loop.**
 
 ⚠ Test a teardown with repeated rebuilds. Count the live descendants. One rebuild passes
@@ -30,9 +36,21 @@ while the layout leaks.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QLayout, QTabWidget, QTreeWidget, QVBoxLayout
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (
+    QLabel, QLayout, QTabWidget, QToolBar, QTreeWidget, QVBoxLayout,
+)
 
 from .theme import MUTED
+
+
+def add_action(bar: QToolBar, text: str, slot, key: str) -> QAction:
+    """Add an action with a shortcut to `bar`. The shortcut operates in the window of `bar`
+    only. ⚠ Qt does not show the key of a toolbar action. Thus the tooltip shows it."""
+    action = bar.addAction(text, slot)
+    action.setShortcut(QKeySequence(key))
+    action.setToolTip(f"{text} ({key})")
+    return action
 
 
 def empty_note(tree: QTreeWidget, text: str) -> QLabel:
@@ -51,7 +69,7 @@ def empty_note(tree: QTreeWidget, text: str) -> QLabel:
     had to show and hide the label, a new one would be written without it. `tree.clear()`
     emits `modelReset`. Thus the label stays correct through every rebuild.
     """
-    label = _EmptyNote(text, tree.model())
+    label = _EmptyNote(text, tree.model(), tree.viewport())
     lay = QVBoxLayout(tree.viewport())
     lay.setContentsMargins(24, 24, 24, 24)
     lay.addWidget(label)
@@ -69,7 +87,7 @@ class _EmptyNote(QLabel):
     slot must be a bound method of a QObject. This class supplies that QObject.
     """
 
-    def __init__(self, text: str, model, parent=None):
+    def __init__(self, text: str, model, parent):
         super().__init__(text, parent)
         self._model = model
         self.setObjectName("emptyNote")

@@ -498,7 +498,7 @@ class GearPage(QWidget):
         # the stored value for them.
         merged = derivemod.essence_pool_is_merged(self._ruleset, self._char())
 
-        pool = QComboBox()
+        pool = QComboBox(self._detail_body)
         pool.setObjectName("attunedPool")
         pool.addItem("Personal", "personal")
         pool.addItem("Peripheral", "peripheral")

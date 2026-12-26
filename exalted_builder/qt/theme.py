@@ -86,6 +86,9 @@ QScrollArea {{ background:{BG}; border:none; }}
 QScrollArea QWidget#qt_scrollarea_viewport {{ background:{BG}; }}
 QScrollArea > QWidget > QWidget {{ background:{BG}; }}
 QLabel {{ color:{INK}; }}
+/* ⚠ The status bar draws its message itself, not in a QLabel. Without this rule, the text
+   is black on the dark page under a light system theme. "Saved to …" shows only there. */
+QStatusBar {{ background:{BG}; color:{INK}; }}
 QPushButton {{ background:{CARD}; color:{INK}; border:none;
                border-radius:4px; padding:4px 10px; }}
 QPushButton:hover {{ background:{ac}; color:#1a1a1a; }}

@@ -1066,7 +1066,7 @@ class CharmsPage(QWidget):
         view.category_combo = combo
         self._tree_views[group] = view
 
-        splat_combo = CappedCombo(15)
+        splat_combo = CappedCombo(15, page)
         splat_combo.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         splats = splats_for(self._ruleset, char, group, cache)
         splat_combo.blockSignals(True)
@@ -1081,7 +1081,7 @@ class CharmsPage(QWidget):
         splat_combo.currentIndexChanged.connect(lambda _i, v=view: self._splat_changed(v))
         # With one entry, that entry is the splat of the character, and the user has no
         # choice.
-        splat_label = QLabel("Splat:")
+        splat_label = QLabel("Splat:", page)
         for w in (splat_label, splat_combo):
             w.setVisible(len(splats) > 1)
 
@@ -1090,7 +1090,7 @@ class CharmsPage(QWidget):
         if splat_combo.currentData() == splat:
             combo.setCurrentIndex(max(0, combo.findData(category)))
 
-        style_head, style_body = self._style_panel(view)
+        style_head, style_body = self._style_panel(view, page)
         combo.currentIndexChanged.connect(lambda _i, v=view: self._category_changed(v))
 
         lay = QVBoxLayout(page)
@@ -1110,7 +1110,7 @@ class CharmsPage(QWidget):
             self._category_changed(view)
         return page
 
-    def _style_panel(self, view):
+    def _style_panel(self, view, page):
         """The style text above a martial-arts tree, which the user can fold. It holds the
         printed `Type:`, the prose, and the "Weapons and Armor" rules. No other surface
         holds those rules (`docs/status/martial-arts-styles.md`). Returns the (header, body)
@@ -1119,14 +1119,14 @@ class CharmsPage(QWidget):
 
         The panel starts folded. The tab exists for the tree canvas, and the text of a style
         is several paragraphs."""
-        head = QPushButton("")
+        head = QPushButton("", page)
         head.setCheckable(True)
         head.setCursor(Qt.PointingHandCursor)
         head.setStyleSheet(
             f"QPushButton {{ background:transparent; border:none; text-align:left; "
             f"padding:2px 0; color:{accent_light(theme.palette(self._char().exalt_type))}; "
             f"font-weight:600; }}")
-        body = QTextBrowser()
+        body = QTextBrowser(page)
         body.setMaximumHeight(190)
         # ⚠ Set the stylesheet inline. Do not use a palette. An ancestor stylesheet always
         # beats a palette that you set on the widget, and a QTextBrowser in a themed page

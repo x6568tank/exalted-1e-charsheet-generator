@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 import exalted_builder
 from exalted_builder import branding, persistence, rules_db
 from exalted_builder.models.character import Character, new_character_id
+from exalted_builder.qt import window_state
 from exalted_builder.qt.main_window import MainWindow
 
 _DATA_DIR = Path(exalted_builder.__file__).parent / "data"
@@ -77,7 +78,10 @@ def main() -> None:
         app.setWindowIcon(icon)
     character, save_path, complaint = open_character(sys.argv[:1] if smoke else sys.argv)
     ruleset = rules_db.load_app_ruleset(_DATA_DIR)
-    win = MainWindow(ruleset, character, save_path)
+    # A character came from its file only when the command line named one that opened.
+    win = MainWindow(ruleset, character, save_path,
+                     saved=len(sys.argv) > 1 and not smoke and not complaint,
+                     settings=None if smoke else window_state.user_settings())
     win.show()
     if smoke:
         from exalted_builder.ui import pdf, view

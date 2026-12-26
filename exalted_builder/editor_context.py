@@ -30,6 +30,10 @@ class EditorContext:
 
     character: Character
     save_path: Path | None = None
+    # The file that holds this character. None before the first save or load.
+    # ⚠ `save_path` is not the same: it can be a suggestion for a file that does not exist,
+    # or for a file of a different character.
+    saved_path: Path | None = None
     home_dir: Path = field(default_factory=persistence.default_save_dir)
     directory: Path = field(init=False)
     party: Party = field(default_factory=lambda: Party(id="party.new"))
@@ -66,6 +70,7 @@ class EditorContext:
     def save_character_as(self, path: Path) -> None:
         persistence.save_character(self.character, path, custom_dir=self.custom_dir)
         self.save_path, self.directory = path, path.parent
+        self.saved_path = path
         self._saved_character = persistence.document_digest(self.character)
 
     def save_party_as(self, path: Path) -> None:
@@ -82,13 +87,17 @@ class EditorContext:
     def fork(self, ruleset: RuleSet | None) -> EditorContext:
         """Copy editable objects together so a member and the editor keep their alias."""
         character, party = deepcopy((self.character, self.party))
-        return EditorContext(character, self.save_path, home_dir=self.home_dir,
+        return EditorContext(character, self.save_path, saved_path=self.saved_path,
+                             home_dir=self.home_dir,
                              party=party, party_path=self.party_path,
                              member_index=self.member_index, ruleset=ruleset,
                              adversary_catalog=self.adversary_catalog)
 
     def open_member(self, index: int) -> None:
-        self.character = self.party.members[index].character
+        member = self.party.members[index].character
+        if member is not self.character:
+            self.saved_path = None
+        self.character = member
         self._saved_character = persistence.document_digest(self.character)
         self.member_index = index
         self.save_path = self.directory / persistence.suggested_filename(self.character)
@@ -106,6 +115,7 @@ class EditorContext:
         self._saved_character = persistence.document_digest(character)
         self.close_member()
         self.directory = path.resolve().parent if path else self.home_dir
+        self.saved_path = path
         self.save_path = path or self.directory / persistence.suggested_filename(character)
 
     def new_character(self) -> None:

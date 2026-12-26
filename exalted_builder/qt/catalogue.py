@@ -147,7 +147,7 @@ class CatalogueDialog(QDialog):
         side = QVBoxLayout()
         self.detail = QTextBrowser()
         side.addWidget(self.detail, 1)
-        self.extras_box = QWidget()
+        self.extras_box = QWidget(self)
         self.extras_lay = QVBoxLayout(self.extras_box)
         self.extras_lay.setContentsMargins(0, 0, 0, 0)
         side.addWidget(self.extras_box)
