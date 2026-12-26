@@ -54,10 +54,10 @@ from exalted_builder.engine import (
     validate,
 )
 from exalted_builder.engine import paths as engine_paths
-from exalted_builder.models.character import AbilityName, AnimalForm, PathRating
+from exalted_builder.models.character import AbilityName, AnimalForm, Character, PathRating
 from exalted_builder.models.rules import Orientation
 from exalted_builder.qt.combos import CombosPage
-from exalted_builder.qt.layout import clear_layout
+from exalted_builder.qt.layout import clear_layout, clear_tabs
 from exalted_builder.ui import theme
 from exalted_builder.ui import view as viewmod
 from exalted_builder.ui.view import (
@@ -195,6 +195,12 @@ class CharmsPage(QWidget):
         self.action_btn.setEnabled(False)
         self.action_btn.clicked.connect(self._on_action)
         self._tree_views: dict[str, CharmTreeView] = {}
+        # The (character, splat) that the current tabs show. `reload` compares it.
+        self._shown_for: tuple[Character, str] | None = None
+        # The choosers of the Spells page and the Thaumaturgy page. None when the splat has
+        # no such page.
+        self._circle_combo: CappedCombo | None = None
+        self._thaum_tabs: QTabWidget | None = None
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
@@ -1035,13 +1041,16 @@ class CharmsPage(QWidget):
                 f"≥{b.charm_min_caste_favored} Aspect/Favored. Pick a Dragon-style "
                 f"(Immaculate) Charm to switch to the Immaculate path")
 
-    def _tree_page(self, group, cache=None):
+    def _tree_page(self, group, cache=None, chosen=None):
         """A tree tab: Splat and category dropdowns filtered to `group`, over a
         CharmTreeView.
 
         `cache` is the memo of the caller for one build (see `_cached`). `reload` shares one
         memo across all of its `trees_for` calls. ⚠ Without the memo, those calls read the
         full Charm catalogue one time for each group, and again for each page.
+
+        `chosen` is the (splat, category) pair to select. The first entry applies where the
+        pair is absent or is not in the list.
 
         ⚠ Each tab has its OWN Splat dropdown. The web picker has one shared dropdown
         (core p.127). Each tab offers the splats with trees in its own group only. Thus this
@@ -1063,6 +1072,8 @@ class CharmsPage(QWidget):
         splat_combo.blockSignals(True)
         for name in splats:
             splat_combo.addItem(name, name)
+        splat, category = chosen or (None, None)
+        splat_combo.setCurrentIndex(max(0, splat_combo.findData(splat)))
         splat_combo.blockSignals(False)
         splat_combo.setToolTip("Another Exalt type's Charms — a willing tutor, and "
                                "double to learn and to use (p.127)")
@@ -1074,7 +1085,10 @@ class CharmsPage(QWidget):
         for w in (splat_label, splat_combo):
             w.setVisible(len(splats) > 1)
 
+        # ⚠ Select the category before the connection below. Thus the tree renders one time.
         self._fill_categories(view, group, cache)
+        if splat_combo.currentData() == splat:
+            combo.setCurrentIndex(max(0, combo.findData(category)))
 
         style_head, style_body = self._style_panel(view)
         combo.currentIndexChanged.connect(lambda _i, v=view: self._category_changed(v))
@@ -1195,6 +1209,10 @@ class CharmsPage(QWidget):
         self._category_changed(view)
 
     def _tree_detail(self, view):
+        # ⚠ Ignore a view of an earlier rebuild. Qt deletes it after `reload` is complete.
+        # A signal from it must not clear the selection of the current page.
+        if view not in self._tree_views.values():
+            return
         # ⚠ A scene sends `selectionChanged` while Qt destroys it, for example when the
         # window closes. Its C++ object is gone at that time, thus a read raises
         # RuntimeError. Catch that error.
@@ -1296,12 +1314,15 @@ class CharmsPage(QWidget):
                  "</span>"]
         return "<br>".join(parts)
 
-    def _spells_page(self, circles):
-        """A panel tab: circle dropdown over a spell-name list."""
+    def _spells_page(self, circles, chosen=None):
+        """A panel tab: circle dropdown over a spell-name list. `chosen` is the circle to
+        select. The first circle applies where `chosen` is not in the list."""
         page = QWidget()
         combo = CappedCombo(15)
         combo.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         combo.addItems(circles)
+        combo.setCurrentIndex(max(0, combo.findText(chosen or "")))
+        self._circle_combo = combo
         entries = QListWidget()
         combo.currentTextChanged.connect(
             lambda circle: self._fill_list(entries, spells_in_circle(self._ruleset, circle)))
@@ -1313,19 +1334,20 @@ class CharmsPage(QWidget):
         row.addStretch()
         lay.addLayout(row)
         lay.addWidget(entries, 1)
-        # ⚠ `addItem` made the first circle current before this connect. Load it explicitly.
+        # ⚠ The circle became current before this connect. Load it explicitly.
         if circles:
-            self._fill_list(entries, spells_in_circle(self._ruleset, circles[0]))
+            self._fill_list(entries, spells_in_circle(self._ruleset, combo.currentText()))
         return page
 
-    def _thaum_page(self):
+    def _thaum_page(self, chosen=0):
         """A panel tab with Arts, Sciences, Rituals and Formulas sub-tabs. The rows of
         `build_thaum_picker` build them. Thus each entry carries its owned state and its
         price, and the action button can offer to learn it. The Arts show their specialties
         below each Art, in a tree that the user can expand. The user buys a specialty below
-        its Art, as in the web app."""
+        its Art, as in the web app. `chosen` is the index of the sub-tab to show."""
         page = QWidget()
         inner = QTabWidget()
+        self._thaum_tabs = inner
         inner.setDocumentMode(True)
         picker = build_thaum_picker(self._ruleset, self._char())
         arts_tree = QTreeWidget()
@@ -1359,6 +1381,7 @@ class CharmsPage(QWidget):
                 inner.addTab(entries, label)
                 continue
             inner.addTab(self._rituals_tab(entries), label)
+        inner.setCurrentIndex(chosen)
         lay = QVBoxLayout(page)
         lay.addWidget(inner)
         return page
@@ -2280,8 +2303,22 @@ class CharmsPage(QWidget):
     def reload(self):
         """Rebuild the tab bar for the current character. It adds one tree tab for each group
         that has content, then Spells, then Thaumaturgy, then the extra pages of the
-        splat."""
+        splat. For the same character and splat, keep the active tab and the choice that
+        each tab shows: the tree, the circle, or the sub-tab."""
         char = self._char()
+        # ⚠ Compare the splat also. The user can change it on Identity. The old choice then
+        # selects the trees of a FOREIGN splat (p.127).
+        same = (self._shown_for is not None and self._shown_for[0] is char
+                and self._shown_for[1] == char.exalt_type)
+        self._shown_for = (char, char.exalt_type)
+        remembered_tab = self.tabs.tabText(self.tabs.currentIndex()) if same else ""
+        chosen = {group: (view.splat_combo.currentData(), view.category_combo.currentData())
+                  for group, view in self._tree_views.items()} if same else {}
+        circle = (self._circle_combo.currentText()
+                  if same and self._circle_combo is not None else None)
+        thaum_tab = (self._thaum_tabs.currentIndex()
+                     if same and self._thaum_tabs is not None else 0)
+        self._circle_combo = self._thaum_tabs = None
         self._tree_views.clear()
         # ⚠ Clear every selection. A reload rebuilds the pages. Thus a stored selection
         # points at a widget that no longer exists, or at an entry of a different character.
@@ -2291,20 +2328,22 @@ class CharmsPage(QWidget):
         self._selected_elemental = None
         self._selected_augment = None
         self._selected_path = None
+        self._path_box.setVisible(False)
         # ⚠ Block the tab signals across the rebuild. A QTabWidget sends `currentChanged`
         # during `clear()` and `addTab` (see `docs/plans/qt-port.md`). This page has several
         # conditional builders, thus a signal during the build reaches a panel that is not
         # complete. The code below calls `_tab_changed()` after the bar is complete.
         self.tabs.blockSignals(True)
         try:
-            self.tabs.clear()
+            clear_tabs(self.tabs)
             # ⚠ Build this memo HERE, and do not store it on the page. It is valid for this
             # one rebuild only, against this character and this catalogue.
             cache: dict = {}
             self._enlightened = validate.db_enlightenment_met(char)
             for group, label in GRAPH_GROUPS.items():
                 if trees_for(self._ruleset, char, char.exalt_type, group, cache):
-                    self.tabs.addTab(self._tree_page(group, cache), label)
+                    self.tabs.addTab(self._tree_page(group, cache, chosen.get(group)),
+                                     label)
             if _cached(cache, "augmentation_category",
                        lambda: augmentation_category(self._ruleset, char)) is not None:
                 self.tabs.addTab(self._augment_page(), "Augmentations")
@@ -2317,10 +2356,10 @@ class CharmsPage(QWidget):
                 self.tabs.addTab(self._combos_page(), self._combos_label())
             circles = spell_circles(self._ruleset, char)
             if circles:
-                self.tabs.addTab(self._spells_page(circles), "Spells")
+                self.tabs.addTab(self._spells_page(circles, circle), "Spells")
             if self._ruleset.exalt_for(char.exalt_type).form_library:
                 self.tabs.addTab(self._form_library_page(), "Form Library")
-            self.tabs.addTab(self._thaum_page(), "Thaumaturgy")
+            self.tabs.addTab(self._thaum_page(thaum_tab), "Thaumaturgy")
             if refit.supports_refit(self._ruleset, char):
                 self.tabs.addTab(self._vat_page(), "Vat Refit")
             if self._ruleset.budgets_for(char.exalt_type, char.origin,
@@ -2328,6 +2367,9 @@ class CharmsPage(QWidget):
                 self.tabs.addTab(self._paths_page(), "Paths")
             if validate.elemental_powers_available(self._ruleset, char):
                 self.tabs.addTab(self._elemental_page(), "Elemental Powers")
+            index = next((i for i in range(self.tabs.count())
+                          if self.tabs.tabText(i) == remembered_tab), 0)
+            self.tabs.setCurrentIndex(index)
         finally:
             self.tabs.blockSignals(False)
         self.detail.setText("Select an entry to see details.")

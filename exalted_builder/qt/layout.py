@@ -1,10 +1,13 @@
 """exalted_builder/qt/layout.py — layout teardown and the empty-table note, in ONE place.
 
-Two shapes that every surface in the port needs.
+Three shapes that the surfaces in the port need.
 
 `clear_layout` — input: a QLayout. Output: the layout is empty, and every descendant
 stops painting immediately. Mechanism: take each item; hide, unparent and
 `deleteLater()` a widget; RECURSE into a nested layout.
+
+`clear_tabs` — input: a QTabWidget. Output: no tabs, and the old pages are scheduled for
+deletion.
 
 `empty_note` — input: a collection table and a sentence. Output: the sentence shows over
 the table while the table holds no rows. The model's own signals drive it.
@@ -27,7 +30,7 @@ while the layout leaks.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QLayout, QTreeWidget, QVBoxLayout
+from PySide6.QtWidgets import QLabel, QLayout, QTabWidget, QTreeWidget, QVBoxLayout
 
 from .theme import MUTED
 
@@ -81,6 +84,22 @@ class _EmptyNote(QLabel):
     def sync(self, *_args) -> None:
         """Show the note only while the table holds no rows."""
         self.setVisible(self._model.rowCount() == 0)
+
+
+def clear_tabs(tabs: QTabWidget) -> None:
+    """Remove every tab of `tabs`, and delete its pages.
+
+    ⚠ `QTabWidget.clear()` removes the tabs only. The old pages stay alive as hidden
+    children. Thus each rebuild adds one full set of pages.
+
+    ⚠ Do not unparent a page here. `setParent(None)` gives the page to Python, and Python
+    can then delete it immediately. A rebuild can start in a signal of a control on that
+    page. `deleteLater()` waits until that signal is complete."""
+    pages = [tabs.widget(i) for i in range(tabs.count())]
+    tabs.clear()
+    for page in pages:
+        page.hide()
+        page.deleteLater()
 
 
 def clear_layout(lay: QLayout) -> None:

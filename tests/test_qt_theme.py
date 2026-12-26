@@ -20,6 +20,7 @@ import pytest
 pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed")
 
 from PySide6.QtCore import QRect
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QCheckBox, QPushButton, QVBoxLayout, QWidget
 
 from exalted_builder.editor_context import EditorContext
@@ -131,3 +132,30 @@ def test_no_document_surface_is_a_white_page_on_the_dark_app(qtbot, ruleset):
         qtbot.waitExposed(page)
         shade = _brightness(page.view.grab().toImage())
         assert shade < 120, f"{type(page).__name__} renders at {shade}/255"
+
+
+def test_an_enabled_checkbox_caption_is_light_under_a_light_system_palette(qtbot, qapp):
+    """The caption took the text colour of the SYSTEM palette: black on the dark page.
+
+    ⚠ Set a light application palette first. On a dark desktop the fault does not show.
+    ⚠ Grab the HOST, not the checkbox. A grab of the checkbox alone has a light backdrop,
+    and the lightest pixel is then light with the fault also."""
+    before = qapp.palette()
+    light = QPalette(QColor("#efefef"))
+    light.setColor(QPalette.WindowText, QColor("#000000"))
+    qapp.setPalette(light)
+    try:
+        host = QWidget()
+        box = QCheckBox("Switched on")
+        QVBoxLayout(host).addWidget(box)
+        qtheme.apply(host, theme.palette("Solar"))
+        qtbot.addWidget(host)
+        host.show()
+        qtbot.waitExposed(host)
+        area = box.geometry().adjusted(_INDICATOR.width() + 4, 0, 0, 0)
+        caption = host.grab().toImage().copy(area)
+    finally:
+        qapp.setPalette(before)
+    shades = [caption.pixelColor(x, y).lightness()
+              for x in range(caption.width()) for y in range(caption.height())]
+    assert max(shades) > 180, f"lightest caption pixel {max(shades)}/255"

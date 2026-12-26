@@ -98,11 +98,14 @@ QPushButton:disabled:hover {{ background:{BG}; color:{MUTED}; }}
 /* ⚠ The SAME defect occurs one widget class over. A disabled QCheckBox draws the same
    bright indicator as an enabled one, because the stylesheet renderer removes the grey
    of the base style. Thus the read-only lock on the ST Options tab and the unavailable
-   pool boxes on Play read as clickable. Style the DISABLED states only. The enabled
-   look is the native one.
+   pool boxes on Play read as clickable. Style the DISABLED indicator only. The enabled
+   indicator is the native one.
    ⚠ Keep checked-disabled different from unchecked-disabled. If you style
    `::indicator:disabled` alone, the tick becomes empty, and a locked rule that is ON
    reads as OFF. The filled MUTED square shows "on, and frozen". */
+/* ⚠ Give the caption a colour. Without this rule, it takes the text colour of the
+   SYSTEM palette. A light system theme then draws black text on the dark page. */
+QCheckBox {{ color:{INK}; }}
 QCheckBox:disabled {{ color:{MUTED}; }}
 QCheckBox::indicator:disabled {{ background:{BG}; border:1px solid {MUTED};
                                  border-radius:3px; }}

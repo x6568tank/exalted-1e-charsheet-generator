@@ -14,10 +14,10 @@ pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed"
 
 from types import SimpleNamespace
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import (QCheckBox, QLabel, QLineEdit, QPushButton,
-                               QSpinBox)
+from PySide6.QtWidgets import (QCheckBox, QLabel, QLineEdit, QListWidget, QPushButton,
+                               QSpinBox, QWidget)
 
 from exalted_builder.editor_context import EditorContext
 from exalted_builder.engine import (advancement, charm_actions, lifecycle,
@@ -26,7 +26,7 @@ from exalted_builder.models.character import (AbilityName, Character,
                                                MeritFlawPurchase, PathRating)
 from exalted_builder.models.rules import Orientation
 from exalted_builder.qt.charms import (CharmsPage, CharmTreeView, DotTrack,
-                                       trees_for,
+                                       spells_in_circle, trees_for,
                                        EdgeItem, NodeItem, _tree_positions, populate)
 from exalted_builder.ui import view as viewmod
 from exalted_builder.ui.view import build_charm_detail, build_thaum_picker
@@ -1923,3 +1923,156 @@ def test_dragon_styles_follow_enlightenment_without_leaving_the_tree(ruleset, qt
     page._refresh_current_tree()
     assert combo.findData("martial_arts:air-dragon") < 0
     assert combo.findData("martial_arts:five-dragon") >= 0
+
+
+# --------------------------------------------------------------------------- #
+# A rebuild of the page: the old pages go, and the place stays
+# --------------------------------------------------------------------------- #
+
+def _tab_named(page, name):
+    page.tabs.setCurrentIndex(_visible_tabs(page).index(name))
+
+
+def _choose(combo, data):
+    index = combo.findData(data)
+    assert index >= 0, f"no entry {data}"
+    combo.setCurrentIndex(index)
+
+
+@pytest.mark.parametrize("splat", ["Solar", "Alchemical", "Dragon-Kings"])
+def test_a_rebuild_deletes_the_pages_it_replaces(ruleset, qtbot, splat):
+    """`QTabWidget.clear()` keeps its pages alive. ⚠ Rebuild more than one time: the count
+    after one rebuild does not show a leak."""
+    page = CharmsPage(ruleset, EditorContext(Character(id="c", exalt_type=splat)))
+    qtbot.addWidget(page)
+
+    def live():
+        page.reload()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        return len(page.findChildren(QWidget))
+
+    first = live()
+    assert [live() for _ in range(4)] == [first] * 4
+
+
+def test_a_rebuild_keeps_the_tab_and_the_tree_of_each_tab(ruleset, qtbot):
+    """The shell calls `reload` on each visit. The user returns to the same place."""
+    page = CharmsPage(ruleset, EditorContext(Character(id="c", exalt_type="Solar")))
+    qtbot.addWidget(page)
+    tree = page._tree_views["abilities"]
+    _choose(tree.category_combo, "resistance")
+    styles = page._tree_views["styles"]
+    last_style = styles.category_combo.itemData(styles.category_combo.count() - 1)
+    _choose(styles.category_combo, last_style)
+    _tab_named(page, "Spells")
+
+    page.reload()
+
+    assert page.tabs.tabText(page.tabs.currentIndex()) == "Spells"
+    fresh = page._tree_views["abilities"]
+    assert fresh is not tree
+    assert fresh.category_combo.currentData() == "resistance"
+    assert page._tree_views["styles"].category_combo.currentData() == last_style
+    # The canvas shows the same tree as the dropdown.
+    shown = {n.id for n in fresh.graph.nodes}
+    expected = viewmod.build_charm_graph(ruleset, page._char(), "resistance", "Solar")
+    assert shown == {n.id for n in expected.nodes}
+
+
+def test_a_rebuild_keeps_a_foreign_splat_page(ruleset, qtbot):
+    page = CharmsPage(ruleset, EditorContext(_eclipse()))
+    qtbot.addWidget(page)
+    view = page._tree_views["abilities"]
+    _choose(view.splat_combo, "Dragon-Blooded")
+    last = view.category_combo.itemData(view.category_combo.count() - 1)
+    _choose(view.category_combo, last)
+
+    page.reload()
+
+    fresh = page._tree_views["abilities"]
+    assert fresh.splat_combo.currentData() == "Dragon-Blooded"
+    assert fresh.category_combo.currentData() == last
+
+
+def test_a_rebuild_keeps_the_circle_and_the_thaumaturgy_sub_tab(ruleset, qtbot):
+    page = CharmsPage(ruleset, EditorContext(Character(id="c", exalt_type="Solar")))
+    qtbot.addWidget(page)
+    circle = page._circle_combo.itemText(1)
+    assert circle
+    page._circle_combo.setCurrentIndex(1)
+    page._thaum_tabs.setCurrentIndex(2)
+
+    page.reload()
+
+    assert page._circle_combo.currentText() == circle
+    assert page._thaum_tabs.tabText(page._thaum_tabs.currentIndex()) == "Rituals"
+    # The list shows the spells of the circle in the dropdown.
+    spells = page._circle_combo.parent().findChild(QListWidget)
+    assert [spells.item(i).text() for i in range(spells.count())] == [
+        name for name, _ in spells_in_circle(ruleset, circle)]
+
+
+def test_a_different_character_starts_at_the_first_tree(ruleset, qtbot):
+    ctx = EditorContext(Character(id="c", exalt_type="Solar"))
+    page = CharmsPage(ruleset, ctx)
+    qtbot.addWidget(page)
+    first = page._tree_views["abilities"].category_combo.currentData()
+    assert first != "resistance"
+    _choose(page._tree_views["abilities"].category_combo, "resistance")
+    _tab_named(page, "Thaumaturgy")
+
+    ctx.character = Character(id="c", exalt_type="Solar")
+    page.reload()
+
+    assert page.tabs.currentIndex() == 0
+    assert page._tree_views["abilities"].category_combo.currentData() == first
+
+
+def test_a_splat_change_does_not_keep_the_old_splat_page(ruleset, qtbot):
+    """⚠ Identity changes the splat of the SAME character. A kept choice then shows the
+    trees of a FOREIGN splat."""
+    char = _eclipse()
+    page = CharmsPage(ruleset, EditorContext(char))
+    qtbot.addWidget(page)
+    assert page._tree_views["abilities"].splat_combo.currentData() == "Solar"
+
+    char.exalt_type, char.caste = "Abyssal", "moonshadow"
+    page.reload()
+
+    combo = page._tree_views["abilities"].splat_combo
+    assert combo.findData("Solar") > 0              # the old splat is still offered
+    assert combo.currentData() == "Abyssal"
+
+
+def test_a_character_with_no_paths_hides_the_track_of_the_old_selection(ruleset, qtbot):
+    """⚠ A rebuild drops the selected Path. Its dot track must not stay on the screen.
+    A splat with no Paths page has no other code that hides the track."""
+    ctx = EditorContext(Character(id="c", exalt_type="Dragon-Kings", caste="pterok"))
+    page = CharmsPage(ruleset, ctx)
+    qtbot.addWidget(page)
+    _open_paths(page)
+    _select_path(page, page._paths_list.item(0).data(Qt.UserRole))
+    assert not page._path_box.isHidden()
+
+    ctx.character = Character(id="c2", exalt_type="Solar")
+    page.reload()
+
+    assert "Paths" not in _visible_tabs(page)
+    assert page._path_box.isHidden()
+
+
+def test_a_new_ritual_leaves_the_user_on_the_rituals_list(ruleset, qtbot):
+    """The Add button starts a rebuild that deletes the page of that button."""
+    char = _learnable_char()
+    char.abilities[AbilityName.OCCULT] = 3
+    page = CharmsPage(ruleset, EditorContext(char))
+    qtbot.addWidget(page)
+    _tab_named(page, "Thaumaturgy")
+    page._thaum_tabs.setCurrentIndex(2)
+    page.findChild(QLineEdit, "thaum.custom_ritual.name").setText("Hearth Ward")
+    page.findChild(QPushButton, "thaum.custom_ritual.add").click()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    assert [r.name for r in char.thaumaturgy.rituals] == ["Hearth Ward"]
+    assert page.tabs.tabText(page.tabs.currentIndex()) == "Thaumaturgy"
+    assert page._thaum_tabs.tabText(page._thaum_tabs.currentIndex()) == "Rituals"

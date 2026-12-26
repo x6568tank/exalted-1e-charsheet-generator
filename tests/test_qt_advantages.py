@@ -21,9 +21,9 @@ import pytest
 # turn into a COLLECTION ERROR — that kills the whole run, not just these tests.
 pytest.importorskip("PySide6", reason="the optional [qt] extra is not installed")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtWidgets import (QComboBox, QLabel, QLineEdit, QPushButton,
-                               QSpinBox)
+                               QSpinBox, QWidget)
 
 import exalted_builder
 from exalted_builder.editor_context import EditorContext
@@ -957,3 +957,18 @@ def test_the_pane_still_states_the_trait_minimums_it_always_did(qtbot, ruleset):
     assert all(trait in requires[0] for trait in wanted)
 
 
+
+
+def test_a_rebuild_deletes_the_pages_it_replaces(ruleset, qtbot):
+    """`QTabWidget.clear()` keeps its pages alive. ⚠ Rebuild more than one time: the count
+    after one rebuild does not show a leak."""
+    page = _page(ruleset, _solar())
+    qtbot.addWidget(page)
+
+    def live():
+        page.reload()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        return len(page.findChildren(QWidget))
+
+    first = live()
+    assert [live() for _ in range(4)] == [first] * 4

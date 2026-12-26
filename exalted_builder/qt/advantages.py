@@ -62,7 +62,7 @@ from exalted_builder.ui import theme
 from exalted_builder.ui import view as viewmod
 
 from .catalogue import CatalogueDialog, open_catalogue
-from .layout import clear_layout, empty_note
+from .layout import clear_layout, clear_tabs, empty_note
 from .merit_controls import MeritControls, muted_label
 from .theme import MUTED
 from .theme import accent as accent_light
@@ -240,7 +240,7 @@ class AdvantagesPage(QWidget):
         # same trap.
         self.tabs.blockSignals(True)
         try:
-            self.tabs.clear()
+            clear_tabs(self.tabs)
             self._tables = {}
             self._notes = {}
             for label in self._categories():
