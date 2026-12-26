@@ -17,7 +17,7 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
     # The root conftest registers NiceGUI's async user simulation at collection.
-    "nicegui>=3",
+    "nicegui>=4.2,<5",
     "httpx>=0.24",
     "bcrypt>=4",
     "pillow>=10",
@@ -30,7 +30,7 @@ dev = [
     "pdfplumber>=0.11",
 ]
 ui = [
-    "nicegui>=3",
+    "nicegui>=4.2,<5",
     # ui/pdf.py — the printable character sheet. A hard requirement of the UI, not
     # an optional extra within it: the Print button is always on the header bar.
     "reportlab>=4",
@@ -40,7 +40,10 @@ ui = [
 # unmaintained and pins an old bcrypt (hosting-state-model.md §5.4). Also a dev
 # need: tests/test_auth_gate.py and test_user_db.py skip without it.
 server = [
-    "nicegui>=3",
+    # ⚠ Keep the upper limit, here and in `dev` and `ui`. The Dockerfile installs the
+    # newest version that this file permits. Without the limit, a rebuild of the image can
+    # change the major version of the live site.
+    "nicegui>=4.2,<5",
     "reportlab>=4",
     "bcrypt>=4",
     # server/table_board.py opens each background upload and encodes it again.
